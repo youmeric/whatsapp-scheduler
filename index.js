@@ -34,11 +34,19 @@ const SITE_API_KEY = process.env.SITE_API_KEY || '';
 wppconnect.create({
   session: 'whatsapp-bot',
 
+  // Session persistée sur un dossier → au redémarrage du conteneur, pas besoin
+  // de re-scanner le QR (sauf si WhatsApp a réellement délié l'appareil).
+  // ⚠️ Monter /app/tokens sur un volume dans le docker-compose du bot,
+  // sinon la session est perdue à chaque recréation du conteneur.
+  folderNameToken: '/app/tokens',
+
   autoClose: 0, // ✅ NE JAMAIS fermer automatiquement
 
-  catchQR: (base64Qr) => {
-    console.log('QR CODE (scanner avec WhatsApp Business)');
-    console.log(base64Qr);
+  catchQR: (base64Qr, asciiQR) => {
+    // QR en ASCII → scannable directement dans le terminal / les logs.
+    // (avant : on logguait le base64, un data URI illisible qui noyait les logs)
+    console.log('QR CODE (scanner avec WhatsApp Business) :');
+    if (asciiQR) console.log(asciiQR);
   },
 
   statusFind: (status) => {
@@ -61,12 +69,12 @@ wppconnect.create({
   // 🔁 Reconnexion automatique si déconnexion
   client.onStateChange((state) => {
     console.log('State changed:', state);
-    if (
-      state === 'CONFLICT' ||
-      state === 'UNPAIRED' ||
-      state === 'UNLAUNCHED'
-    ) {
-      console.log('Relance WhatsApp...');
+    // useHere() ne sert qu'à REPRENDRE la main quand une AUTRE session WhatsApp
+    // Web a pris le relais (CONFLICT). Sur UNPAIRED/UNLAUNCHED la session est
+    // terminée : appeler useHere() jette "Takeover called without conflict" et
+    // boucle à l'infini. Dans ce cas il faut re-scanner le QR (cf. catchQR).
+    if (state === 'CONFLICT') {
+      console.log('Conflit détecté → reprise de la session...');
       client.useHere();
     }
   });
