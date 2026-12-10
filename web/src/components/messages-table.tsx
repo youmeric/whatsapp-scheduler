@@ -83,7 +83,7 @@ function formatDateShort(iso: string): string {
   return dateFormatterShort.format(new Date(y, m - 1, d))
 }
 
-type StatusFilter = "all" | "pending" | "sent" | "failed" | "paused"
+type StatusFilter = "upcoming" | "all" | "pending" | "sent" | "failed" | "paused"
 
 type SortField = "date" | "destinataire" | "statut" | "cree_par"
 type SortDir = "asc" | "desc"
@@ -101,13 +101,6 @@ const PAGE_SIZE_OPTIONS = [20, 50, 100, 200]
 
 // Value → label map so base-ui's <SelectValue> shows "Tous" instead of the raw
 // value "all" in the closed trigger.
-const STATUS_ITEMS: Record<string, string> = {
-  all: "Tous",
-  pending: "À venir",
-  sent: "Envoyés",
-  failed: "Échecs",
-  paused: "En pause",
-}
 
 function csvEscape(s: string): string {
   if (s.includes('"') || s.includes(",") || s.includes("\n") || s.includes("\r")) {
@@ -144,7 +137,7 @@ export function MessagesTable({
 
   const [query, setQuery] = useState(() => searchParams.get("q") ?? "")
   const [status, setStatus] = useState<StatusFilter>(
-    () => (searchParams.get("status") as StatusFilter) ?? "all"
+    () => (searchParams.get("status") as StatusFilter) ?? "upcoming"
   )
   const [creator, setCreator] = useState<string>(
     () => searchParams.get("creator") ?? "all"
@@ -208,9 +201,19 @@ export function MessagesTable({
     [creators]
   )
 
+  const counts = useMemo(
+    () => ({
+      upcoming: messages.filter((m) => !m.envoye).length,
+      sent: messages.filter((m) => m.envoye).length,
+      failed: messages.filter((m) => m.erreur).length,
+    }),
+    [messages]
+  )
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     return messages.filter((m) => {
+      if (status === "upcoming" && m.envoye) return false
       if (status === "pending" && (m.envoye || m.erreur || m.pause)) return false
       if (status === "sent" && !m.envoye) return false
       if (status === "failed" && !m.erreur) return false
@@ -230,12 +233,16 @@ export function MessagesTable({
   const sorted = useMemo(() => {
     const arr = [...filtered]
     if (sortField === null) {
-      // Default: unsent first, then by ascending date (sent: descending date).
+      // Par défaut : à venir du plus proche au plus lointain ; envoyés du
+      // plus récent au plus ancien (heure réelle d'envoi si connue).
+      const planned = (m: ScheduledMessage) =>
+        `${m.date_envoi} ${m.heure_envoi ?? "10:00"}`
+      const sentAt = (m: ScheduledMessage) => m.envoye_le ?? planned(m)
       arr.sort((a, b) => {
         if (a.envoye !== b.envoye) return a.envoye ? 1 : -1
         return a.envoye
-          ? b.date_envoi.localeCompare(a.date_envoi)
-          : a.date_envoi.localeCompare(b.date_envoi)
+          ? sentAt(b).localeCompare(sentAt(a))
+          : planned(a).localeCompare(planned(b))
       })
       return arr
     }
@@ -293,11 +300,10 @@ export function MessagesTable({
   )
 
   const hasActiveFilter =
-    query.trim().length > 0 || status !== "all" || creator !== "all"
+    query.trim().length > 0 || creator !== "all"
 
   function clearFilters() {
     setQuery("")
-    setStatus("all")
     setCreator("all")
   }
 
@@ -418,6 +424,39 @@ export function MessagesTable({
   return (
     <div className="flex flex-col gap-3">
       {/* Filter bar — search full-width on mobile, inline on tablet+ */}
+      <div
+        role="tablist"
+        aria-label="Filtrer les messages"
+        className="flex gap-1 overflow-x-auto rounded-lg bg-muted p-1"
+      >
+        {(
+          [
+            ["upcoming", "À venir", counts.upcoming],
+            ["sent", "Envoyés", counts.sent],
+            ...(counts.failed > 0 ? [["failed", "Échecs", counts.failed]] : []),
+            ["all", "Tous", messages.length],
+          ] as [StatusFilter, string, number][]
+        ).map(([key, label, n]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={status === key}
+            onClick={() => setStatus(key)}
+            className={cn(
+              "flex-1 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+              status === key
+                ? "bg-background text-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground",
+              key === "failed" && "text-destructive"
+            )}
+          >
+            {label}
+            <span className="ml-1.5 tabular-nums text-xs opacity-70">{n}</span>
+          </button>
+        ))}
+      </div>
+
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         <div className="relative flex-1 sm:min-w-[220px]">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
@@ -430,22 +469,7 @@ export function MessagesTable({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Select
-            items={STATUS_ITEMS}
-            value={status}
-            onValueChange={(v) => setStatus((v ?? "all") as StatusFilter)}
-          >
-            <SelectTrigger className="flex-1 sm:flex-none sm:w-[140px] h-10 sm:h-9 min-w-[120px]">
-              <SelectValue placeholder="Statut" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Tous</SelectItem>
-              <SelectItem value="pending">À venir</SelectItem>
-              <SelectItem value="sent">Envoyés</SelectItem>
-              <SelectItem value="failed">Échecs</SelectItem>
-              <SelectItem value="paused">En pause</SelectItem>
-            </SelectContent>
-          </Select>
+
 
           {creators.length > 1 && (
             <Select
@@ -626,6 +650,11 @@ export function MessagesTable({
                       </TableCell>
                       <TableCell className="tabular-nums text-muted-foreground text-sm">
                         {m.heure_envoi ?? "10:00"}
+                        {m.envoye_le && m.envoye_le.slice(11, 16) !== (m.heure_envoi ?? "10:00") ? (
+                          <span className="block text-xs" title="Heure réelle d'envoi">
+                            envoyé {m.envoye_le.slice(11, 16)}
+                          </span>
+                        ) : null}
                       </TableCell>
                       <TableCell>
                         {matchedName ? (
@@ -651,6 +680,11 @@ export function MessagesTable({
                             >
                               <ListChecks className="size-3" />
                               Sondage
+                            </Badge>
+                          ) : null}
+                          {m.test ? (
+                            <Badge variant="outline" className="shrink-0 text-amber-700 dark:text-amber-300 border-amber-300 dark:border-amber-800">
+                              Test
                             </Badge>
                           ) : null}
                           {isPoll && m.envoye ? (
@@ -798,6 +832,11 @@ export function MessagesTable({
                       >
                         <ListChecks className="size-3" />
                         Sondage · {m.poll_options?.length ?? 0} choix
+                      </Badge>
+                    ) : null}
+                    {m.test ? (
+                      <Badge variant="outline" className="mb-1 mr-1 text-amber-700 dark:text-amber-300 border-amber-300 dark:border-amber-800">
+                        Test
                       </Badge>
                     ) : null}
                     {isPoll && m.envoye ? (

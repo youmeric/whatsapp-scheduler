@@ -19,6 +19,8 @@ export default async function MessagesPage() {
   ])
   const acks = getMessageAcksMap()
   const pollVotes = getPollVotesMap()
+  // Les envois de test restent dans la liste mais pas dans les statistiques.
+  const realMessages = messages.filter((m) => !m.test)
 
   return (
     <div className="flex flex-col gap-6">
@@ -28,8 +30,8 @@ export default async function MessagesPage() {
             Messages programmés
           </h1>
           <p className="text-sm text-muted-foreground">
-            {messages.filter((m) => !m.envoye).length} en attente ·{" "}
-            {messages.filter((m) => m.envoye).length} envoyés
+            {realMessages.filter((m) => !m.envoye).length} à venir ·{" "}
+            {realMessages.filter((m) => m.envoye).length} envoyés
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -56,9 +58,7 @@ export default async function MessagesPage() {
         </div>
       </div>
 
-      <StatsCards messages={messages} />
-
-      <DashboardCharts messages={messages} recipients={recipients} />
+      <StatsCards messages={realMessages} />
 
       {/* Suspense required because MessagesTable uses useSearchParams. */}
       <Suspense fallback={null}>
@@ -70,6 +70,9 @@ export default async function MessagesPage() {
           currentUser={{ username: session.username, role: session.role }}
         />
       </Suspense>
+
+      {/* Statistiques sous la liste : la liste reste visible sans défiler. */}
+      <DashboardCharts messages={realMessages} recipients={recipients} />
     </div>
   )
 }

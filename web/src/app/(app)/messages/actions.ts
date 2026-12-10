@@ -581,7 +581,9 @@ export async function sendTestAction(formData: FormData): Promise<SendTestState>
     finalMessage = personalizeMessage(message, { nom, numero: firstDest ?? "", date })
   }
 
+  const testId = randomUUID()
   const r = await botSendNow({
+    id: testId,
     to: toWhatsappAddress(phone),
     message: finalMessage,
     ...(isPoll
@@ -593,6 +595,32 @@ export async function sendTestAction(formData: FormData): Promise<SendTestState>
   })
   if (!r.ok) return { error: `Échec de l'envoi : ${r.error}` }
   logAudit({ username: session.username, action: "test_message", target: phone })
+
+  // Historique : le test apparaît dans « Envoyés » (badge Test), et peut être
+  // modifié / supprimé comme un vrai message.
+  const { isSqliteStorage, storeInsertMessage } = await import("@/lib/store")
+  if (isSqliteStorage()) {
+    const now = nowLocalDateTime()
+    storeInsertMessage({
+      id: testId,
+      date_envoi: now.slice(0, 10),
+      heure_envoi: now.slice(11, 16),
+      destinataire: toWhatsappAddress(phone),
+      message: finalMessage,
+      envoye: true,
+      envoye_le: now,
+      test: true,
+      cree_par: session.username,
+      cree_le: now,
+      ...(isPoll
+        ? { type: "poll" as const, poll_options: pollOptions, poll_multi: String(formData.get("poll_multi") ?? "") === "on" }
+        : {
+            ...(attachment_url ? { attachment_url } : {}),
+            ...(attachment_filename ? { attachment_filename } : {}),
+          }),
+    })
+    revalidatePath("/messages")
+  }
   return { ok: true }
 }
 

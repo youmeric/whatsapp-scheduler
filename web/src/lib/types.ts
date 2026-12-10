@@ -51,6 +51,8 @@ export type ScheduledMessage = {
   supprime?: boolean
   /** Message envoyé puis modifié sur WhatsApp. */
   modifie?: boolean
+  /** Envoi de test (« M'envoyer un test ») — historique uniquement. */
+  test?: boolean
 }
 
 export type Recipient = {

@@ -51,6 +51,9 @@ function db() {
     if (!cols.includes("supprime")) {
       d.exec("ALTER TABLE messages ADD COLUMN supprime INTEGER NOT NULL DEFAULT 0")
     }
+    if (!cols.includes("test")) {
+      d.exec("ALTER TABLE messages ADD COLUMN test INTEGER NOT NULL DEFAULT 0")
+    }
     if (!cols.includes("modifie")) {
       d.exec("ALTER TABLE messages ADD COLUMN modifie INTEGER NOT NULL DEFAULT 0")
     }
@@ -81,6 +84,7 @@ type MessageRow = {
   tentatives: number
   supprime: number
   modifie: number
+  test: number
 }
 
 function rowToMessage(r: MessageRow): ScheduledMessage {
@@ -105,6 +109,7 @@ function rowToMessage(r: MessageRow): ScheduledMessage {
     ...(r.envoye_le ? { envoye_le: r.envoye_le } : {}),
     ...(r.supprime === 1 ? { supprime: true } : {}),
     ...(r.modifie === 1 ? { modifie: true } : {}),
+    ...(r.test === 1 ? { test: true } : {}),
   }
 }
 
@@ -131,9 +136,11 @@ export function storeInsertMessage(
     .prepare(
       `INSERT OR IGNORE INTO messages
         (id, date_envoi, heure_envoi, destinataire, message, envoye, cree_par, cree_le,
-         attachment_url, attachment_filename, erreur, pause, type, poll_options, poll_multi)
+         attachment_url, attachment_filename, erreur, pause, type, poll_options, poll_multi,
+         envoye_le, test)
        VALUES (@id, @date_envoi, @heure_envoi, @destinataire, @message, @envoye, @cree_par, @cree_le,
-         @attachment_url, @attachment_filename, @erreur, @pause, @type, @poll_options, @poll_multi)`
+         @attachment_url, @attachment_filename, @erreur, @pause, @type, @poll_options, @poll_multi,
+         @envoye_le, @test)`
     )
     .run({
       id: m.id,
@@ -151,6 +158,8 @@ export function storeInsertMessage(
       type: m.type === "poll" ? "poll" : "text",
       poll_options: m.poll_options?.length ? m.poll_options.join("|") : null,
       poll_multi: m.poll_multi ? 1 : 0,
+      envoye_le: m.envoye_le || null,
+      test: m.test ? 1 : 0,
     })
   return res.changes > 0
 }
