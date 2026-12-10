@@ -3,7 +3,6 @@
 //
 // → bandeau temps réel sur le site (SSE)
 // → notification push sur les appareils abonnés
-// → (optionnel) relai vers ALERT_WEBHOOK_URL (ex. webhook n8n → e-mail)
 
 import { checkApiKey } from "@/lib/api-key"
 import { sendPush } from "@/lib/push"
@@ -26,7 +25,6 @@ export async function POST(request: Request) {
   broadcast({ type: "bot", status: type })
   logAudit({ username: "bot", action: "bot_event", details: { type, state, reason } })
 
-  const base = process.env.SITE_BASE_URL?.replace(/\/+$/, "") ?? ""
   const payload =
     type === "disconnected"
       ? {
@@ -42,25 +40,8 @@ export async function POST(request: Request) {
           tag: "bot-status",
         }
 
-  await Promise.allSettled([
-    sendPush(payload),
-    (async () => {
-      const url = process.env.ALERT_WEBHOOK_URL?.trim()
-      if (!url) return
-      await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          type,
-          state,
-          reason,
-          title: payload.title,
-          body: payload.body,
-          url: `${base}/whatsapp`,
-          at: new Date().toISOString(),
-        }),
-      })
-    })(),
-  ])
+  // Notification push uniquement : les e-mails sont réservés à la panne du
+  // site lui-même (surveillance n8n), pour éviter les doublons.
+  await sendPush(payload).catch(() => 0)
   return Response.json({ ok: true })
 }

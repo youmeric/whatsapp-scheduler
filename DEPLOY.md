@@ -332,3 +332,15 @@ Avec `STORAGE=sqlite` dans `.env.production` du site :
 Le workflow n8n « WhatsApp Web Automatisé » doit être **désactivé**, sinon les
 messages partiraient deux fois. Retour en arrière : retirer `STORAGE=sqlite`,
 redémarrer le site, réactiver le workflow.
+
+## 11. Alertes
+
+- **Notifications push** (téléphone / ordinateur, à activer dans « Mon profil ») :
+  WhatsApp déconnecté / reconnecté, conteneur du bot injoignable (~1 min 30),
+  message en échec après 3 essais.
+- **E-mail** uniquement si le **site** ne répond plus ~10 min (workflow n8n
+  « Surveillance – site WhatsApp Scheduler », toutes les 5 min, sur
+  `GET /api/health`), puis à son retour.
+- n8n tourne sur le même serveur : si le serveur entier s'arrête, personne ne
+  prévient. Pour ce cas, un moniteur externe gratuit (ex. UptimeRobot) sur
+  `https://<site>/api/health`.

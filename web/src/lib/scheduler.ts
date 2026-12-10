@@ -117,6 +117,7 @@ export async function runSchedulerTick(): Promise<void> {
   if (globalThis.__schedulerRunning) return // un passage à la fois
   globalThis.__schedulerRunning = true
   try {
+    await watchBot()
     await autoImportOnce()
     const now = nowLocalDateTime().slice(0, 16) // "YYYY-MM-DD HH:MM"
     const due = storeDueMessages(now, minDate())
@@ -174,29 +175,69 @@ export async function runSchedulerTick(): Promise<void> {
 }
 
 async function alertFailure(dest: string, date: string, error: string): Promise<void> {
-  const title = "❌ Message WhatsApp non envoyé"
-  const body = `Destinataire ${dest} (prévu le ${date}) : ${error}`
-  await Promise.allSettled([
-    sendPush({ title, body, url: "/messages", tag: "send-failure" }),
-    (async () => {
-      const url = process.env.ALERT_WEBHOOK_URL?.trim()
-      if (!url) return
-      const base = process.env.SITE_BASE_URL?.replace(/\/+$/, "") ?? ""
-      await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          type: "send_failure",
-          title,
-          body,
-          state: "",
-          reason: error,
-          url: `${base}/messages`,
-          at: new Date().toISOString(),
-        }),
-      })
-    })(),
-  ])
+  await sendPush({
+    title: "❌ Message WhatsApp non envoyé",
+    body: `Destinataire ${dest} (prévu le ${date}) : ${error}`,
+    url: "/messages",
+    tag: "send-failure",
+  }).catch(() => 0)
+}
+
+// ---------------------------------------------------------------- surveillance du bot
+
+/**
+ * Si le conteneur du bot est arrêté / planté, il ne peut pas prévenir lui-même
+ * (pas de /api/bot-event) : le site vérifie son /health à chaque passage et
+ * envoie une notification push après ~1 min 30 d'indisponibilité, puis au retour.
+ */
+declare global {
+  var __botWatch: { fails: number; alerted: boolean } | undefined
+}
+
+export function botReachableState(): "ok" | "down" | "unknown" {
+  const w = globalThis.__botWatch
+  if (!w) return "unknown"
+  return w.alerted ? "down" : "ok"
+}
+
+async function watchBot(): Promise<void> {
+  const base = getBotBase()
+  if (!base) return
+  const w = (globalThis.__botWatch ??= { fails: 0, alerted: false })
+  let ok = false
+  try {
+    const controller = new AbortController()
+    const t = setTimeout(() => controller.abort(), 5000)
+    const res = await fetch(`${base}/health`, { signal: controller.signal, cache: "no-store" })
+    clearTimeout(t)
+    ok = res.ok
+  } catch {
+    ok = false
+  }
+  if (ok) {
+    if (w.alerted) {
+      await sendPush({
+        title: "✅ Bot WhatsApp de nouveau joignable",
+        body: "Le conteneur du bot répond à nouveau.",
+        url: "/whatsapp",
+        tag: "bot-status",
+      }).catch(() => 0)
+    }
+    w.fails = 0
+    w.alerted = false
+    return
+  }
+  w.fails++
+  if (w.fails >= 3 && !w.alerted) {
+    w.alerted = true
+    console.error("[scheduler] bot injoignable depuis ~1 min 30")
+    await sendPush({
+      title: "⚠️ Bot WhatsApp injoignable",
+      body: "Le conteneur du bot ne répond plus : aucun message ne peut partir. Vérifie-le sur le serveur.",
+      url: "/whatsapp",
+      tag: "bot-status",
+    }).catch(() => 0)
+  }
 }
 
 // ---------------------------------------------------------------- relances
