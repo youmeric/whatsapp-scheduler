@@ -187,3 +187,35 @@ export async function botLogout(): Promise<{ ok: boolean; error?: string }> {
     return { ok: false, error: err instanceof Error ? err.message : String(err) }
   }
 }
+
+async function botPost(
+  path: string,
+  body: unknown
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const res = await botFetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      timeoutMs: 30_000,
+    })
+    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string }
+    if (res.status === 404 && !data.error) {
+      return { ok: false, error: "Bot à mettre à jour (fonction indisponible)." }
+    }
+    if (!res.ok || data.ok === false) return { ok: false, error: data.error || `HTTP ${res.status}` }
+    return { ok: true }
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
+/** Supprime « pour tout le monde » un message déjà envoyé (notre id). */
+export function botDeleteSent(id: string) {
+  return botPost("/delete", { id })
+}
+
+/** Modifie le texte d'un message déjà envoyé (notre id). */
+export function botEditSent(id: string, message: string) {
+  return botPost("/edit", { id, message })
+}

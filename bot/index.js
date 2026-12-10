@@ -10,6 +10,8 @@
 //   POST /send     → envoi (texte, pièce jointe, sondage), via la file d'attente
 //   POST /pair     → { phone } : code d'appairage (alternative au QR)
 //   POST /logout   → délie l'appareil et repart sur un nouveau QR
+//   POST /delete   → { id } : supprime pour tout le monde un message envoyé
+//   POST /edit     → { id, message } : modifie le texte d'un message envoyé
 //
 // Événements renvoyés au site (SITE_URL + SITE_API_KEY) :
 //   POST /api/ack        { id, ack }              1 envoyé · 2 reçu · 3 lu · 4 écouté
@@ -95,6 +97,7 @@ function makeStore(file, max) {
 }
 const sentIds = makeStore(path.join(TOKENS_DIR, 'sent-map.json'), 5000); // waId → notre id
 const sentMsgs = makeStore(path.join(TOKENS_DIR, 'sent-messages.json'), 1000); // waId → proto.Message
+const sentKeys = makeStore(path.join(TOKENS_DIR, 'sent-keys.json'), 5000); // notre id → clé WhatsApp
 
 // ─────────────────────────── Appels vers le site ────────────────────────────
 async function postToSite(pathname, body) {
@@ -337,13 +340,48 @@ app.post('/send', requireKey, async (req, res) => {
     const sent = await enqueue(() => doSend(req.body));
     const waId = sent?.key?.id;
     if (waId) {
-      if (req.body.id) sentIds.set(waId, String(req.body.id));
+      if (req.body.id) {
+        sentIds.set(waId, String(req.body.id));
+        sentKeys.set(String(req.body.id), {
+          remoteJid: sent.key.remoteJid,
+          id: waId,
+          fromMe: true,
+        });
+      }
       if (sent.message) sentMsgs.set(waId, sent.message);
     }
     res.json({ ok: true });
   } catch (err) {
     console.error('Erreur envoi:', err);
     res.status(err.status || 500).json({ ok: false, error: err.message || String(err) });
+  }
+});
+
+// Supprimer « pour tout le monde » un message envoyé (WhatsApp l'autorise ~2 jours).
+app.post('/delete', requireKey, async (req, res) => {
+  if (!isReady()) return res.status(503).json({ ok: false, error: 'WhatsApp non prêt' });
+  const key = sentKeys.get(String(req.body?.id || ''));
+  if (!key) return res.status(404).json({ ok: false, error: 'Message inconnu du bot (envoyé avant la mise à jour ?)' });
+  try {
+    await sock.sendMessage(key.remoteJid, { delete: key });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message || String(err) });
+  }
+});
+
+// Modifier le texte d'un message envoyé (WhatsApp l'autorise 15 minutes).
+app.post('/edit', requireKey, async (req, res) => {
+  if (!isReady()) return res.status(503).json({ ok: false, error: 'WhatsApp non prêt' });
+  const key = sentKeys.get(String(req.body?.id || ''));
+  const text = String(req.body?.message || '').trim();
+  if (!key) return res.status(404).json({ ok: false, error: 'Message inconnu du bot (envoyé avant la mise à jour ?)' });
+  if (!text) return res.status(400).json({ ok: false, error: 'Texte vide' });
+  try {
+    await sock.sendMessage(key.remoteJid, { text, edit: key });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message || String(err) });
   }
 });
 

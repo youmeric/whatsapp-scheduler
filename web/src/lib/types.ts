@@ -45,6 +45,12 @@ export type ScheduledMessage = {
   type?: "text" | "poll"
   poll_options?: string[]
   poll_multi?: boolean
+  /** Date/heure réelle d'envoi "YYYY-MM-DD HH:MM:SS" (mode STORAGE=sqlite). */
+  envoye_le?: string
+  /** Message envoyé puis supprimé « pour tout le monde » sur WhatsApp. */
+  supprime?: boolean
+  /** Message envoyé puis modifié sur WhatsApp. */
+  modifie?: boolean
 }
 
 export type Recipient = {

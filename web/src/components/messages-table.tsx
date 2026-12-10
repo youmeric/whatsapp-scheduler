@@ -22,6 +22,7 @@ import {
   RotateCcw,
   Search,
   Trash2,
+  Ban,
   X,
 } from "lucide-react"
 import { toast } from "sonner"
@@ -48,6 +49,7 @@ import {
 import type { Recipient, ScheduledMessage } from "@/lib/types"
 import { buildRecipientNameByDigits, digitsOnly, isGroupAddress } from "@/lib/phone"
 import { PollResultsButton, type PollVoteView } from "@/components/poll-results"
+import { SentMessageActions } from "@/components/sent-message-actions"
 import { cn } from "@/lib/utils"
 import {
   bulkDeleteMessagesAction,
@@ -703,6 +705,9 @@ export function MessagesTable({
                               <DuplicateMessageButton message={m} />
                             </>
                           )}
+                          {canManage && m.envoye && (
+                            <SentMessageActions message={m} />
+                          )}
                           {canEdit && (
                             <EditMessageDialog
                               message={m}
@@ -854,6 +859,9 @@ export function MessagesTable({
                           <DuplicateMessageButton message={m} />
                         </>
                       )}
+                      {canManage && m.envoye && (
+                        <SentMessageActions message={m} />
+                      )}
                       {canEdit && (
                         <EditMessageDialog
                           message={m}
@@ -994,6 +1002,14 @@ function StatusBadge({
       </Badge>
     )
   }
+  if (message.envoye && message.supprime) {
+    return (
+      <Badge variant="outline" className="gap-1 shrink-0 text-muted-foreground" title="Supprimé pour tout le monde sur WhatsApp">
+        <Ban className="size-3" />
+        Supprimé
+      </Badge>
+    )
+  }
   if (message.envoye) {
     // Indicateur d'accusé WhatsApp si connu : ✓ (envoyé), ✓✓ (reçu),
     // ✓✓ bleu (lu/écouté).
@@ -1011,6 +1027,7 @@ function StatusBadge({
           <Check className="size-3" />
         )}
         {level >= 2 ? ACK_LABEL[level] : "Envoyé"}
+        {message.modifie ? " · modifié" : ""}
       </Badge>
     )
   }

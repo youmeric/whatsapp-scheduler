@@ -45,6 +45,15 @@ function db() {
         nom TEXT NOT NULL
       );
     `)
+    const cols = (d.prepare("PRAGMA table_info(messages)").all() as { name: string }[]).map(
+      (c) => c.name
+    )
+    if (!cols.includes("supprime")) {
+      d.exec("ALTER TABLE messages ADD COLUMN supprime INTEGER NOT NULL DEFAULT 0")
+    }
+    if (!cols.includes("modifie")) {
+      d.exec("ALTER TABLE messages ADD COLUMN modifie INTEGER NOT NULL DEFAULT 0")
+    }
     migrated = true
   }
   return d
@@ -70,6 +79,8 @@ type MessageRow = {
   poll_options: string | null
   poll_multi: number
   tentatives: number
+  supprime: number
+  modifie: number
 }
 
 function rowToMessage(r: MessageRow): ScheduledMessage {
@@ -91,6 +102,9 @@ function rowToMessage(r: MessageRow): ScheduledMessage {
       ? { poll_options: r.poll_options.split("|").map((o) => o.trim()).filter(Boolean) }
       : {}),
     poll_multi: r.poll_multi === 1,
+    ...(r.envoye_le ? { envoye_le: r.envoye_le } : {}),
+    ...(r.supprime === 1 ? { supprime: true } : {}),
+    ...(r.modifie === 1 ? { modifie: true } : {}),
   }
 }
 
@@ -258,4 +272,16 @@ export function storeDeleteRecipient(nom: string, numero: string): boolean {
 
 export function storeCountRecipients(): number {
   return (db().prepare("SELECT COUNT(*) AS n FROM recipients").get() as { n: number }).n
+}
+
+// ---------------------------------------------------------------- après envoi
+
+/** Message supprimé « pour tout le monde » sur WhatsApp. */
+export function storeMarkRevoked(id: string): void {
+  db().prepare("UPDATE messages SET supprime = 1 WHERE id = ?").run(id)
+}
+
+/** Message modifié sur WhatsApp après envoi. */
+export function storeMarkEdited(id: string, message: string): void {
+  db().prepare("UPDATE messages SET message = ?, modifie = 1 WHERE id = ?").run(message, id)
 }

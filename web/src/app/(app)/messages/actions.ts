@@ -595,3 +595,85 @@ export async function sendTestAction(formData: FormData): Promise<SendTestState>
   logAudit({ username: session.username, action: "test_message", target: phone })
   return { ok: true }
 }
+
+// ---------- Après envoi : supprimer pour tous / modifier ----------
+
+/** Fenêtres WhatsApp : suppression pour tous ≈ 2 jours, modification 15 min. */
+const REVOKE_WINDOW_MS = 48 * 3600_000
+const EDIT_WINDOW_MS = 15 * 60_000
+
+function sentAgeMs(envoyeLe?: string): number | null {
+  if (!envoyeLe) return null
+  const t = new Date(envoyeLe.replace(" ", "T")).getTime()
+  return Number.isFinite(t) ? Date.now() - t : null
+}
+
+async function loadSentTarget(id: string) {
+  const session = await getSession()
+  if (!session) return { error: "Session expirée." } as const
+  const { isSqliteStorage, storeGetMessage } = await import("@/lib/store")
+  if (!isSqliteStorage()) return { error: "Disponible uniquement en mode STORAGE=sqlite." } as const
+  const target = storeGetMessage(id)
+  if (!target) return { error: "Message introuvable." } as const
+  if (!target.envoye) return { error: "Ce message n'a pas encore été envoyé." } as const
+  if (target.supprime) return { error: "Ce message a déjà été supprimé." } as const
+  if (!isAdminOrAbove(session.role) && target.cree_par !== session.username) {
+    return { error: "Tu ne peux gérer que les messages que tu as créés." } as const
+  }
+  return { session, target } as const
+}
+
+export async function revokeSentMessageAction(
+  id: string
+): Promise<{ ok?: boolean; error?: string }> {
+  const r = await loadSentTarget(id)
+  if ("error" in r) return { error: r.error }
+  const age = sentAgeMs(r.target.envoye_le)
+  if (age !== null && age > REVOKE_WINDOW_MS) {
+    return { error: "Trop tard : WhatsApp ne permet de supprimer pour tous que pendant ~2 jours." }
+  }
+  const { botDeleteSent } = await import("@/lib/bot")
+  const res = await botDeleteSent(id)
+  if (!res.ok) return { error: `Échec : ${res.error}` }
+  const { storeMarkRevoked } = await import("@/lib/store")
+  storeMarkRevoked(id)
+  logAudit({
+    username: r.session.username,
+    action: "update_message",
+    target: id,
+    details: { revoked: true },
+  })
+  revalidatePath("/messages")
+  return { ok: true }
+}
+
+export async function editSentMessageAction(
+  id: string,
+  message: string
+): Promise<{ ok?: boolean; error?: string }> {
+  const r = await loadSentTarget(id)
+  if ("error" in r) return { error: r.error }
+  const text = message.trim()
+  if (!text) return { error: "Le message ne peut pas être vide." }
+  if (text.length > 1500) return { error: "Message trop long (max 1500 caractères)." }
+  if (r.target.type === "poll" || r.target.attachment_url) {
+    return { error: "Seuls les messages texte (sans pièce jointe) peuvent être modifiés." }
+  }
+  const age = sentAgeMs(r.target.envoye_le)
+  if (age !== null && age > EDIT_WINDOW_MS) {
+    return { error: "Trop tard : WhatsApp ne permet de modifier un message que pendant 15 minutes." }
+  }
+  const { botEditSent } = await import("@/lib/bot")
+  const res = await botEditSent(id, text)
+  if (!res.ok) return { error: `Échec : ${res.error}` }
+  const { storeMarkEdited } = await import("@/lib/store")
+  storeMarkEdited(id, text)
+  logAudit({
+    username: r.session.username,
+    action: "update_message",
+    target: id,
+    details: { edited_after_send: true },
+  })
+  revalidatePath("/messages")
+  return { ok: true }
+}

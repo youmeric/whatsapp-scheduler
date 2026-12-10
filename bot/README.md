@@ -42,6 +42,8 @@ TOKENS_DIR=./tokens BOT_API_KEY=… SITE_URL=… SITE_API_KEY=… pm2 start inde
 | POST    | `/send`   | `X-API-Key` | envoi (texte, pièce jointe, sondage) |
 | POST    | `/pair`   | `X-API-Key` | `{ phone }` → code d'appairage |
 | POST    | `/logout` | `X-API-Key` | délie l'appareil (nouveau QR) |
+| POST    | `/delete` | `X-API-Key` | `{ id }` → supprime pour tout le monde un message envoyé |
+| POST    | `/edit`   | `X-API-Key` | `{ id, message }` → modifie un message texte envoyé |
 
 `/send` attend le même JSON qu'avant (`to`, `message`, `attachment_url`,
 `attachment_filename`, `id`, `type`, `poll_options`, `poll_multi`). `to` peut
