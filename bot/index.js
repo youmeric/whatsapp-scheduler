@@ -35,6 +35,7 @@ const TOKENS_DIR = process.env.TOKENS_DIR || '/app/tokens';
 const DELAY_MIN = Number(process.env.SEND_DELAY_MIN ?? 3);
 const DELAY_MAX = Math.max(DELAY_MIN, Number(process.env.SEND_DELAY_MAX ?? 8));
 const TYPING = (process.env.TYPING ?? '1') !== '0';
+const SESSION = 'whatsapp-bot';
 
 const app = express();
 app.use(express.json({ limit: '20mb' }));
@@ -123,9 +124,21 @@ function markDisconnected(reason) {
 }
 
 // ─────────────────────────── Démarrage WhatsApp ─────────────────────────────
+// Un conteneur arrêté brutalement (ou l'ancien conteneur) laisse des verrous
+// Chromium dans le profil ; le nouveau conteneur ayant un autre hostname,
+// Chromium croit le profil utilisé « sur un autre ordinateur » et refuse de
+// démarrer. Un seul bot utilise ce dossier : on peut les supprimer sans risque.
+for (const f of ['SingletonLock', 'SingletonSocket', 'SingletonCookie']) {
+  try {
+    fs.rmSync(path.join(TOKENS_DIR, SESSION, f), { force: true });
+  } catch {
+    // ignore
+  }
+}
+
 wppconnect
   .create({
-    session: 'whatsapp-bot',
+    session: SESSION,
     // Session persistée : pas de re-scan au redémarrage (monter /app/tokens).
     folderNameToken: TOKENS_DIR,
     autoClose: 0, // ne jamais fermer automatiquement
