@@ -263,7 +263,9 @@ export function prepareRows(
 
     const message = (inp.message ?? "").replace(/\\n/g, "\n").trim()
     const isPoll = !!inp.sondage
-    if (!message) errors.push(isPoll ? "question vide" : "message vide")
+    if (!message && !(inp.attachment_url && !isPoll)) {
+      errors.push(isPoll ? "question vide" : "message vide")
+    }
     if (message.length > 1500) errors.push("message trop long (max 1500)")
 
     let poll_options: string[] | undefined

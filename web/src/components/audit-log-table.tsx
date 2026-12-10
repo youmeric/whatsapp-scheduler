@@ -56,6 +56,7 @@ const ACTION_LABELS: Record<string, string> = {
   bot_event: "Événement bot WhatsApp",
   test_message: "Envoi de test",
   import_messages: "Import de messages",
+  upload_attachment: "Ajout de pièce jointe",
 }
 
 function actionLabel(action: string): string {

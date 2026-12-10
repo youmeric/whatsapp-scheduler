@@ -24,6 +24,7 @@ export type AuditAction =
   | "bot_event"
   | "test_message"
   | "import_messages"
+  | "upload_attachment"
 
 export function logAudit(entry: {
   username: string

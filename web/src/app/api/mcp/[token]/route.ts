@@ -30,6 +30,14 @@ import {
   type ScheduleInput,
 } from "@/lib/message-service"
 import { logAudit } from "@/lib/audit"
+import {
+  listAttachments,
+  resolveAttachment,
+  saveAttachment,
+  saveAttachmentFromUrl,
+  storedNameFromUrl,
+} from "@/lib/attachments"
+import { listTemplates } from "@/lib/db"
 import { digitsOnly } from "@/lib/phone"
 import { nowLocalDateTime } from "@/lib/datetime"
 
@@ -71,6 +79,16 @@ const MESSAGE_ITEM_SCHEMA = {
       description:
         "Texte (mise en forme WhatsApp *gras* _italique_ ~barré~). Variables : {nom}, {prenom}, {date}, {date+N}, {jour}, {semaine}. Pour un sondage : la question. 1500 caractères max.",
     },
+    piece_jointe: {
+      type: "string",
+      description:
+        "Optionnel : pièce jointe déjà sur le serveur — son id ou son nom (voir lister_pieces_jointes ; pour un nouveau fichier, appeler d'abord ajouter_piece_jointe). Le message devient la légende. Pas avec un sondage.",
+    },
+    modele: {
+      type: "string",
+      description:
+        "Optionnel : nom d'un modèle (voir lister_modeles). Son texte est utilisé si « message » est vide, et sa pièce jointe si « piece_jointe » est absent.",
+    },
     sondage: {
       type: "object",
       description: "Optionnel : transforme le message en sondage WhatsApp.",
@@ -81,7 +99,7 @@ const MESSAGE_ITEM_SCHEMA = {
       required: ["choix"],
     },
   },
-  required: ["date", "destinataires", "message"],
+  required: ["date", "destinataires"],
 }
 
 const TOOLS = [
@@ -121,6 +139,47 @@ const TOOLS = [
     annotations: { readOnlyHint: true },
   },
   {
+    name: "lister_pieces_jointes",
+    description:
+      "Liste les pièces jointes déjà présentes sur le serveur (images, PDF, documents, audio, vidéo) avec leur id, leur nom d'origine et où elles sont utilisées. On peut les réutiliser dans programmer_messages (champ piece_jointe).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        recherche: { type: "string", description: "Filtre optionnel sur le nom." },
+      },
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "ajouter_piece_jointe",
+    description:
+      "Ajoute un fichier à la bibliothèque des pièces jointes (16 Mo max ; jpg, png, webp, gif, heic, pdf, doc(x), xls(x), mp3, ogg, m4a, mp4, 3gp). Fournir SOIT une URL https publique (liens de partage Google Drive / Dropbox acceptés), SOIT le contenu en base64. Renvoie l'id à utiliser dans programmer_messages.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        url: { type: "string", description: "URL https du fichier à télécharger." },
+        contenu_base64: {
+          type: "string",
+          description: "Contenu du fichier encodé en base64 (sans préfixe data:).",
+        },
+        nom_fichier: {
+          type: "string",
+          description: "Nom du fichier avec son extension (ex. planning-janvier.pdf). Obligatoire avec contenu_base64.",
+        },
+      },
+    },
+  },
+  {
+    name: "lister_modeles",
+    description:
+      "Liste les modèles de messages enregistrés sur le site (nom, texte, pièce jointe éventuelle). Utilisables dans programmer_messages (champ modele).",
+    inputSchema: {
+      type: "object",
+      properties: { recherche: { type: "string", description: "Filtre optionnel sur le nom." } },
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
     name: "programmer_messages",
     description:
       "Programme un ou plusieurs messages WhatsApp (jusqu'à 500 lignes ; chaque ligne peut viser plusieurs destinataires). Tout est vérifié d'abord : si une ligne est invalide (destinataire inconnu, date passée…), RIEN n'est créé et les erreurs sont renvoyées pour correction. Utiliser verification_seule=true pour un essai à blanc.",
@@ -147,6 +206,10 @@ const TOOLS = [
         date: { type: "string", description: "Nouvelle date (AAAA-MM-JJ ou JJ/MM/AAAA)." },
         heure: { type: "string", description: "Nouvelle heure HH:MM." },
         message: { type: "string", description: "Nouveau texte." },
+        piece_jointe: {
+          type: "string",
+          description: "Nouvelle pièce jointe (id ou nom, voir lister_pieces_jointes) ; chaîne vide pour la retirer.",
+        },
       },
       required: ["id"],
     },
@@ -208,6 +271,63 @@ async function callTool(name: string, args: Args): Promise<ToolResult> {
       })
     }
 
+    case "lister_pieces_jointes": {
+      const q = str(args.recherche).toLowerCase()
+      const items = listAttachments().filter((a) => !q || a.nom.toLowerCase().includes(q))
+      return text({
+        total: items.length,
+        pieces_jointes: items.slice(0, 200).map((a) => ({
+          id: a.id,
+          nom: a.nom,
+          type: a.type,
+          taille_ko: a.taille_ko,
+          ajoute_le: a.ajoute_le,
+          ...(a.utilise_par.length ? { utilise_par: a.utilise_par } : {}),
+        })),
+      })
+    }
+
+    case "ajouter_piece_jointe": {
+      try {
+        let saved
+        if (str(args.url)) {
+          saved = await saveAttachmentFromUrl(str(args.url), str(args.nom_fichier) || undefined)
+        } else if (str(args.contenu_base64)) {
+          const nom = str(args.nom_fichier)
+          if (!nom) return text("nom_fichier est obligatoire avec contenu_base64.", true)
+          const b64 = str(args.contenu_base64).replace(/^data:[^,]*,/, "").replace(/\s/g, "")
+          saved = await saveAttachment(Buffer.from(b64, "base64"), nom)
+        } else {
+          return text("Fournir url OU contenu_base64 (+ nom_fichier).", true)
+        }
+        logAudit({ username: MCP_USER(), action: "upload_attachment", target: saved.filename, details: { source: "claude", nom: saved.original_name } })
+        return text({
+          ok: true,
+          id: saved.filename,
+          nom: saved.original_name,
+          taille_ko: Math.round(saved.size / 1024),
+          utilisation: "Passe cet id (ou ce nom) dans le champ piece_jointe de programmer_messages.",
+        })
+      } catch (err) {
+        return text(`Échec : ${err instanceof Error ? err.message : String(err)}`, true)
+      }
+    }
+
+    case "lister_modeles": {
+      const q = str(args.recherche).toLowerCase()
+      return text(
+        listTemplates()
+          .filter((t) => !q || t.nom.toLowerCase().includes(q))
+          .map((t) => ({
+            nom: t.nom,
+            texte: t.contenu,
+            ...(t.attachment_url
+              ? { piece_jointe: t.attachment_filename || storedNameFromUrl(t.attachment_url) }
+              : {}),
+          }))
+      )
+    }
+
     case "lister_messages": {
       const [messages, dir] = await Promise.all([getMessages(), loadDirectory()])
       const statut = str(args.statut) || "a_venir"
@@ -255,9 +375,40 @@ async function callTool(name: string, args: Args): Promise<ToolResult> {
       const items = Array.isArray(args.messages) ? (args.messages as Args[]) : []
       if (items.length === 0) return text("Aucun message fourni.", true)
       if (items.length > 500) return text("500 lignes maximum par appel.", true)
+      const templates = listTemplates()
+      const preErrors: string[][] = []
       const inputs: ScheduleInput[] = items.map((it) => {
         const sondage = it.sondage as Args | undefined
+        const errs: string[] = []
+        preErrors.push(errs)
+        // Modèle : texte par défaut + pièce jointe par défaut.
+        let tplText = ""
+        let tplAtt: { url: string; filename: string } | undefined
+        if (str(it.modele)) {
+          const want = str(it.modele).trim().toLowerCase()
+          const tpl =
+            templates.find((t) => t.nom.toLowerCase() === want) ??
+            templates.find((t) => t.nom.toLowerCase().includes(want))
+          if (!tpl) errs.push(`modèle inconnu « ${str(it.modele)} » (voir lister_modeles)`)
+          else {
+            tplText = tpl.contenu
+            if (tpl.attachment_url) {
+              tplAtt = {
+                url: tpl.attachment_url,
+                filename: tpl.attachment_filename || storedNameFromUrl(tpl.attachment_url) || "fichier",
+              }
+            }
+          }
+        }
+        let att = tplAtt
+        if (str(it.piece_jointe)) {
+          const r = resolveAttachment(str(it.piece_jointe))
+          if ("error" in r) errs.push(r.error)
+          else att = r
+        }
+        if (att && sondage) errs.push("un sondage ne peut pas avoir de pièce jointe")
         return {
+          ...(att ? { attachment_url: att.url, attachment_filename: att.filename } : {}),
           date: str(it.date),
           heure: it.heure ? str(it.heure) : undefined,
           destinataires: Array.isArray(it.destinataires)
@@ -265,7 +416,7 @@ async function callTool(name: string, args: Args): Promise<ToolResult> {
             : it.destinataires
               ? [str(it.destinataires)]
               : [],
-          message: str(it.message),
+          message: str(it.message) || tplText || (att ? " " : ""),
           ...(sondage && Array.isArray(sondage.choix)
             ? {
                 sondage: {
@@ -277,7 +428,7 @@ async function callTool(name: string, args: Args): Promise<ToolResult> {
         }
       })
       const dir = await loadDirectory()
-      const rows = prepareRows(inputs, dir)
+      const rows = prepareRows(inputs, dir, preErrors)
       const errors = rows
         .filter((r) => r.errors.length > 0)
         .map((r) => ({ ligne: r.index + 1, erreurs: r.errors }))
@@ -290,6 +441,7 @@ async function callTool(name: string, args: Args): Promise<ToolResult> {
         date: r.date,
         heure: r.heure ?? "10:00",
         destinataires: r.labels,
+        ...(r.attachment_filename ? { piece_jointe: r.attachment_filename } : {}),
       }))
 
       if (errors.length > 0) {
@@ -347,6 +499,18 @@ async function callTool(name: string, args: Args): Promise<ToolResult> {
           const h = parseTime(str(args.heure))
           if (!h) return text("Heure invalide.", true)
           patch.heure_envoi = h
+        }
+        if (args.piece_jointe !== undefined) {
+          if (target.type === "poll") return text("Un sondage ne peut pas avoir de pièce jointe.", true)
+          if (str(args.piece_jointe) === "") {
+            patch.attachment_url = ""
+            patch.attachment_filename = ""
+          } else {
+            const att = resolveAttachment(str(args.piece_jointe))
+            if ("error" in att) return text(att.error, true)
+            patch.attachment_url = att.url
+            patch.attachment_filename = att.filename
+          }
         }
         if (args.message !== undefined) {
           const msg = str(args.message).trim()
@@ -413,7 +577,7 @@ async function handle(req: RpcRequest): Promise<unknown | null> {
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: "whatsapp-scheduler", title: "WhatsApp Scheduler", version: "1.0.0" },
         instructions:
-          "Programmation de messages WhatsApp. Appelle lister_contacts avant programmer_messages pour utiliser les noms exacts. Dates en heure de Paris ; heure par défaut 10:00. Pour un gros lot, fais d'abord programmer_messages avec verification_seule=true et montre le résumé à l'utilisateur.",
+          "Programmation de messages WhatsApp. Appelle lister_contacts avant programmer_messages pour utiliser les noms exacts. Dates en heure de Paris ; heure par défaut 10:00. Pour un gros lot, fais d'abord programmer_messages avec verification_seule=true et montre le résumé à l'utilisateur. Pièces jointes : réutilise celles de lister_pieces_jointes, ou ajoute un fichier avec ajouter_piece_jointe (URL https ou base64), puis passe son id dans piece_jointe. Modèles : lister_modeles puis champ modele.",
       })
     }
     case "ping":

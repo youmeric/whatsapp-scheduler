@@ -10,6 +10,7 @@ import { join } from "node:path"
 import { randomUUID } from "node:crypto"
 
 import { isCookieValid } from "@/lib/auth"
+import { rememberUpload } from "@/lib/attachments"
 import {
   MAX_UPLOAD_BYTES,
   getUploadsDir,
@@ -67,6 +68,8 @@ export async function POST(request: NextRequest) {
   const path = join(dir, safeName)
   const buffer = Buffer.from(await file.arrayBuffer())
   await writeFile(path, buffer)
+  // Garde le nom d'origine (bibliothèque des pièces jointes, connecteur Claude).
+  rememberUpload(safeName, file.name, file.size)
 
   // Build a full URL so n8n / the bot can fetch it without knowing our host.
   //
