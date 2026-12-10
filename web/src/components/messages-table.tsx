@@ -24,6 +24,7 @@ import {
   Trash2,
   Ban,
   CalendarCheck,
+  Repeat,
   X,
 } from "lucide-react"
 import { toast } from "sonner"
@@ -51,6 +52,8 @@ import type { Recipient, ScheduledMessage } from "@/lib/types"
 import { buildRecipientNameByDigits, digitsOnly, isGroupAddress } from "@/lib/phone"
 import { PollResultsButton, type PollVoteView } from "@/components/poll-results"
 import { SentMessageActions } from "@/components/sent-message-actions"
+import { RECUR_LABEL } from "@/lib/recurrence"
+import { ReadByButton } from "@/components/read-by"
 import { cn } from "@/lib/utils"
 import {
   bulkDeleteMessagesAction,
@@ -134,12 +137,17 @@ export function MessagesTable({
   recipients,
   acks = {},
   pollVotes = {},
+  reads = {},
+  groupSizes = {},
   currentUser,
 }: {
   messages: ScheduledMessage[]
   recipients: Recipient[]
   acks?: Record<string, number>
   pollVotes?: Record<string, PollVoteView[]>
+  reads?: Record<string, { read: string[]; delivered: string[] }>
+  /** Nombre de membres de chaque groupe WhatsApp (hors bot). */
+  groupSizes?: Record<string, number>
   currentUser: CurrentUser
 }) {
   const router = useRouter()
@@ -693,6 +701,19 @@ export function MessagesTable({
                               Sondage
                             </Badge>
                           ) : null}
+                          {m.envoye && !m.supprime && m.destinataire.endsWith("@g.us") ? (
+                            <ReadByButton
+                              read={reads[m.id]?.read ?? []}
+                              delivered={reads[m.id]?.delivered ?? []}
+                              total={groupSizes[m.destinataire] ?? null}
+                              nameByDigits={nameByDigits}
+                            />
+                          ) : null}
+                          {m.serie_recur ? (
+                            <Badge variant="outline" className="shrink-0" title={`Série sans fin : ${RECUR_LABEL[m.serie_recur]}`}>
+                              <Repeat className="size-3" /> ∞
+                            </Badge>
+                          ) : null}
                           {m.test ? (
                             <Badge variant="outline" className="shrink-0 text-amber-700 dark:text-amber-300 border-amber-300 dark:border-amber-800">
                               Test
@@ -854,6 +875,19 @@ export function MessagesTable({
                       >
                         <ListChecks className="size-3" />
                         Sondage · {m.poll_options?.length ?? 0} choix
+                      </Badge>
+                    ) : null}
+                    {m.envoye && !m.supprime && m.destinataire.endsWith("@g.us") ? (
+                      <ReadByButton
+                        read={reads[m.id]?.read ?? []}
+                        delivered={reads[m.id]?.delivered ?? []}
+                        total={groupSizes[m.destinataire] ?? null}
+                        nameByDigits={nameByDigits}
+                      />
+                    ) : null}
+                    {m.serie_recur ? (
+                      <Badge variant="outline" className="mb-1 mr-1 gap-1">
+                        <Repeat className="size-3" /> {RECUR_LABEL[m.serie_recur]}, sans fin
                       </Badge>
                     ) : null}
                     {m.test ? (

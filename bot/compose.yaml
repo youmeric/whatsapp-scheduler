@@ -5,11 +5,18 @@
 # (le même que le site et n8n) : ils le joignent à http://whatsapp-bot:3000
 #
 #   cp .env.production.example .env.production   # puis remplir
-#   docker compose up -d --build
+#   docker compose pull && docker compose up -d   # image construite par GitHub Actions
 #   docker compose logs -f             # QR en ASCII si besoin (ou page « WhatsApp » du site)
+#
+# Mise à jour : docker compose pull && docker compose up -d
+# (construction locale possible : docker compose up -d --build)
 
 services:
   bot:
+    # Image construite par GitHub Actions à chaque push sur main.
+    # Rollback : remplacer latest par sha-abc1234.
+    image: ghcr.io/youmeric/whatsapp-scheduler-bot:latest
+    pull_policy: always
     build: .
     container_name: whatsapp-bot
     restart: unless-stopped

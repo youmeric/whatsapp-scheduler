@@ -167,6 +167,17 @@ function migrate(db: Database.Database): void {
     );
   `)
 
+  // ---------- message_reads (accusés par membre, groupes) ----------
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS message_reads (
+      message_id TEXT NOT NULL,
+      participant TEXT NOT NULL,
+      delivered_at TEXT,
+      read_at TEXT,
+      PRIMARY KEY (message_id, participant)
+    );
+  `)
+
   // ---------- settings (clé/valeur : clés VAPID générées, etc.) ----------
   db.exec(`
     CREATE TABLE IF NOT EXISTS settings (
@@ -819,4 +830,44 @@ export function setSetting(key: string, value: string): void {
       "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
     )
     .run(key, value)
+}
+
+// ---------- message_reads ----------
+
+export function setMessageReceipt(
+  messageId: string,
+  participant: string,
+  opts: { read: boolean; delivered: boolean }
+): void {
+  const now = nowLocalDateTime()
+  getDb()
+    .prepare(
+      `INSERT INTO message_reads (message_id, participant, delivered_at, read_at)
+       VALUES (@id, @p, @d, @r)
+       ON CONFLICT(message_id, participant) DO UPDATE SET
+         delivered_at = COALESCE(message_reads.delivered_at, excluded.delivered_at),
+         read_at = COALESCE(message_reads.read_at, excluded.read_at)`
+    )
+    .run({
+      id: messageId,
+      p: participant,
+      d: opts.delivered || opts.read ? now : null,
+      r: opts.read ? now : null,
+    })
+}
+
+export type ReadInfo = { read: string[]; delivered: string[] }
+
+/** { message_id → { lu par, reçu (non lu) par } } */
+export function getMessageReadsMap(): Record<string, ReadInfo> {
+  const rows = getDb()
+    .prepare("SELECT message_id, participant, delivered_at, read_at FROM message_reads")
+    .all() as { message_id: string; participant: string; delivered_at: string | null; read_at: string | null }[]
+  const map: Record<string, ReadInfo> = {}
+  for (const r of rows) {
+    const e = (map[r.message_id] ??= { read: [], delivered: [] })
+    if (r.read_at) e.read.push(r.participant)
+    else if (r.delivered_at) e.delivered.push(r.participant)
+  }
+  return map
 }

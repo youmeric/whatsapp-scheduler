@@ -22,6 +22,7 @@
 //   POST /api/poll-vote  { id, voter, options }   votes de sondage
 //   POST /api/bot-event  { type: "connected"|"disconnected", state, reason }
 //   POST /api/incoming   messages reçus (réponses citées, messages privés)
+//   POST /api/receipt    { id, participant, read, delivered } accusés par membre (groupes)
 //
 // Variables : PORT, BOT_API_KEY, SITE_URL, SITE_API_KEY, TOKENS_DIR,
 //             SEND_DELAY_MIN, SEND_DELAY_MAX, TYPING (voir .env.production.example)
@@ -246,6 +247,24 @@ async function start() {
             options: label ? [label] : [],
           });
         }
+      }
+    }
+  });
+
+  // Accusés par participant (groupes surtout) : qui a reçu / lu nos messages.
+  sock.ev.on('message-receipt.update', async (updates) => {
+    for (const { key, receipt } of updates) {
+      try {
+        const ourId = sentIds.get(key.id);
+        if (!ourId || !receipt?.userJid) continue;
+        postToSite('/api/receipt', {
+          id: ourId,
+          participant: await toSiteAddress(receipt.userJid),
+          read: !!(receipt.readTimestamp || receipt.playedTimestamp),
+          delivered: !!receipt.receiptTimestamp,
+        });
+      } catch (err) {
+        console.error('[bot] accusé illisible:', err.message || err);
       }
     }
   });

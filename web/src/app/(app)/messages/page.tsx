@@ -5,7 +5,8 @@ import { CalendarDays, Plus, Upload } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { getMessages, getRecipientsWithWaGroups } from "@/lib/data"
 import { getSession } from "@/lib/auth"
-import { getMessageAcksMap, getPollVotesMap } from "@/lib/db"
+import { getMessageAcksMap, getMessageReadsMap, getPollVotesMap } from "@/lib/db"
+import { getWaGroups } from "@/lib/bot"
 import { MessagesTable } from "@/components/messages-table"
 import { StatsCards } from "@/components/stats-cards"
 import { DashboardCharts } from "@/components/dashboard-charts"
@@ -19,6 +20,11 @@ export default async function MessagesPage() {
   ])
   const acks = getMessageAcksMap()
   const pollVotes = getPollVotesMap()
+  const reads = getMessageReadsMap()
+  // Taille des groupes WhatsApp (hors bot) pour « Lu X/N ».
+  const groupSizes = Object.fromEntries(
+    (await getWaGroups()).map((g) => [g.id, Math.max(0, (g.participants ?? 1) - 1)])
+  )
   // Les envois de test restent dans la liste mais pas dans les statistiques.
   const realMessages = messages.filter((m) => !m.test)
 
@@ -67,6 +73,8 @@ export default async function MessagesPage() {
           recipients={recipients}
           acks={acks}
           pollVotes={pollVotes}
+          reads={reads}
+          groupSizes={groupSizes}
           currentUser={{ username: session.username, role: session.role }}
         />
       </Suspense>

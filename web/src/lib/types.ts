@@ -63,6 +63,10 @@ export type ScheduledMessage = {
   /** Sondage / événement : relancer les non-répondants N heures après l'envoi. */
   relance_heures?: number
   relance_faite?: boolean
+  /** Série sans fin : règle de répétition (la suivante est créée à l'envoi). */
+  serie_recur?: "daily" | "weekdays" | "weekly" | "monthly"
+  /** Texte d'origine de la série (avant remplacement des variables). */
+  serie_source?: string
 }
 
 export type Recipient = {
@@ -123,4 +127,6 @@ export type IncomingMessage = {
   reply_to: string | null
   received_at: string
   lu: boolean
+  direction: "in" | "out"
+  sent_by: string | null
 }

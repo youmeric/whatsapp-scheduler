@@ -6,6 +6,7 @@
 
 import { getDb } from "./db"
 import { nowLocalDateTime } from "./datetime"
+import { isRecurRule } from "./recurrence"
 import { digitsOnly } from "./phone"
 import type { IncomingMessage, Recipient, ScheduledMessage } from "./types"
 
@@ -59,6 +60,8 @@ function db() {
       ["mention_all", "INTEGER NOT NULL DEFAULT 0"],
       ["relance_heures", "INTEGER"],
       ["relance_faite", "INTEGER NOT NULL DEFAULT 0"],
+      ["serie_recur", "TEXT"],
+      ["serie_source", "TEXT"],
     ] as const) {
       if (!cols.includes(col)) d.exec(`ALTER TABLE messages ADD COLUMN ${col} ${ddl}`)
     }
@@ -77,6 +80,16 @@ function db() {
       );
       CREATE INDEX IF NOT EXISTS idx_incoming_received ON incoming_messages(received_at DESC);
     `)
+    const inCols = (
+      d.prepare("PRAGMA table_info(incoming_messages)").all() as { name: string }[]
+    ).map((c) => c.name)
+    if (!inCols.includes("direction")) {
+      // 'in' = reçu, 'out' = réponse envoyée depuis le site
+      d.exec("ALTER TABLE incoming_messages ADD COLUMN direction TEXT NOT NULL DEFAULT 'in'")
+    }
+    if (!inCols.includes("sent_by")) {
+      d.exec("ALTER TABLE incoming_messages ADD COLUMN sent_by TEXT")
+    }
     if (!cols.includes("test")) {
       d.exec("ALTER TABLE messages ADD COLUMN test INTEGER NOT NULL DEFAULT 0")
     }
@@ -118,6 +131,8 @@ type MessageRow = {
   mention_all: number
   relance_heures: number | null
   relance_faite: number
+  serie_recur: string | null
+  serie_source: string | null
 }
 
 function msgType(t: unknown): "text" | "poll" | "event" {
@@ -154,6 +169,8 @@ function rowToMessage(r: MessageRow): ScheduledMessage {
     ...(r.mention_all === 1 ? { mention_all: true } : {}),
     ...(r.relance_heures ? { relance_heures: r.relance_heures } : {}),
     ...(r.relance_faite === 1 ? { relance_faite: true } : {}),
+    ...(isRecurRule(r.serie_recur) ? { serie_recur: r.serie_recur } : {}),
+    ...(r.serie_source ? { serie_source: r.serie_source } : {}),
   }
 }
 
@@ -182,11 +199,11 @@ export function storeInsertMessage(
         (id, date_envoi, heure_envoi, destinataire, message, envoye, cree_par, cree_le,
          attachment_url, attachment_filename, erreur, pause, type, poll_options, poll_multi,
          envoye_le, test, event_start, event_end, event_location, event_description,
-         mention_all, relance_heures)
+         mention_all, relance_heures, serie_recur, serie_source)
        VALUES (@id, @date_envoi, @heure_envoi, @destinataire, @message, @envoye, @cree_par, @cree_le,
          @attachment_url, @attachment_filename, @erreur, @pause, @type, @poll_options, @poll_multi,
          @envoye_le, @test, @event_start, @event_end, @event_location, @event_description,
-         @mention_all, @relance_heures)`
+         @mention_all, @relance_heures, @serie_recur, @serie_source)`
     )
     .run({
       id: m.id,
@@ -212,6 +229,8 @@ export function storeInsertMessage(
       event_description: m.event_description || null,
       mention_all: m.mention_all ? 1 : 0,
       relance_heures: m.relance_heures && m.relance_heures > 0 ? Math.trunc(m.relance_heures) : null,
+      serie_recur: m.serie_recur ?? null,
+      serie_source: m.serie_recur ? (m.serie_source ?? m.message ?? null) : null,
     })
   return res.changes > 0
 }
@@ -238,6 +257,7 @@ export function storeUpdateMessage(
   if (partial.pause !== undefined) put("pause", partial.pause ? 1 : 0)
   if (partial.type !== undefined) put("type", msgType(partial.type))
   if (partial.mention_all !== undefined) put("mention_all", partial.mention_all ? 1 : 0)
+  if (partial.serie_source !== undefined) put("serie_source", partial.serie_source || null)
   if (partial.poll_options !== undefined)
     put("poll_options", partial.poll_options?.length ? partial.poll_options.join("|") : null)
   if (partial.poll_multi !== undefined) put("poll_multi", partial.poll_multi ? 1 : 0)
@@ -381,15 +401,23 @@ export function storeInsertIncoming(m: {
   text: string
   reply_to: string | null
   received_at: string
+  direction?: "in" | "out"
+  sent_by?: string | null
 }): boolean {
   return (
     db()
       .prepare(
         `INSERT OR IGNORE INTO incoming_messages
-          (wa_id, from_addr, push_name, chat, chat_name, text, reply_to, received_at)
-         VALUES (@wa_id, @from_addr, @push_name, @chat, @chat_name, @text, @reply_to, @received_at)`
+          (wa_id, from_addr, push_name, chat, chat_name, text, reply_to, received_at, direction, sent_by, lu)
+         VALUES (@wa_id, @from_addr, @push_name, @chat, @chat_name, @text, @reply_to, @received_at,
+                 @direction, @sent_by, @lu)`
       )
-      .run(m).changes > 0
+      .run({
+        ...m,
+        direction: m.direction ?? "in",
+        sent_by: m.sent_by ?? null,
+        lu: m.direction === "out" ? 1 : 0,
+      }).changes > 0
   )
 }
 

@@ -11,7 +11,12 @@
 //   - autre erreur → tentative comptée ; au bout de MAX_ATTEMPTS le message
 //     passe en erreur (visible sur le site, bouton « Réessayer ») + alerte.
 
+import { randomUUID } from "node:crypto"
 import { botSendNow, getBotBase, getGroupParticipants } from "./bot"
+import { nextOccurrence } from "./recurrence"
+import { hasPersonalizationTokens, personalizeMessage } from "./personalize"
+import { digitsOnly } from "./phone"
+import type { ScheduledMessage } from "./types"
 import { fetchSheetMessages, fetchSheetRecipients } from "./data"
 import { getPollVotesMap, getSetting, setSetting } from "./db"
 import { nowLocalDateTime } from "./datetime"
@@ -28,6 +33,7 @@ import {
   storeInsertMessage,
   storeMarkFailure,
   storeMarkSent,
+  storeListRecipients,
   storeSetError,
   storeUpsertRecipient,
 } from "./store"
@@ -144,6 +150,7 @@ export async function runSchedulerTick(): Promise<void> {
       })
       if (r.ok) {
         storeMarkSent(m.id)
+        if (m.serie_recur) scheduleNextOccurrence(m)
         broadcast({
           type: "message_sent",
           id: m.id,
@@ -240,6 +247,53 @@ async function watchBot(): Promise<void> {
       tag: "bot-status",
     }).catch(() => 0)
   }
+}
+
+// ---------------------------------------------------------------- séries sans fin
+
+/**
+ * Série « sans fin » : quand une occurrence part, on crée la suivante (même
+ * destinataire, même contenu, variables recalculées pour la nouvelle date).
+ * Supprimer ou mettre en pause l'occurrence à venir arrête la série.
+ */
+function scheduleNextOccurrence(m: ScheduledMessage): void {
+  const rule = m.serie_recur!
+  const today = nowLocalDateTime().slice(0, 10)
+  // Après une longue coupure, on saute directement à la prochaine date future.
+  let next = nextOccurrence(m.date_envoi, rule)
+  for (let i = 0; next < today && i < 400; i++) next = nextOccurrence(next, rule)
+  const source = m.serie_source ?? m.message
+  let text = source
+  if (hasPersonalizationTokens(source)) {
+    const nom = m.destinataire.endsWith("@g.us")
+      ? ""
+      : storeListRecipients().find((c) => digitsOnly(c.numero) === digitsOnly(m.destinataire))?.nom ?? ""
+    text = personalizeMessage(source, { nom, numero: m.destinataire, date: next })
+  }
+  const id = randomUUID()
+  storeInsertMessage({
+    id,
+    date_envoi: next,
+    heure_envoi: m.heure_envoi,
+    destinataire: m.destinataire,
+    message: text,
+    cree_par: m.cree_par,
+    cree_le: nowLocalDateTime(),
+    ...(m.attachment_url ? { attachment_url: m.attachment_url } : {}),
+    ...(m.attachment_filename ? { attachment_filename: m.attachment_filename } : {}),
+    type: m.type,
+    ...(m.poll_options ? { poll_options: m.poll_options, poll_multi: m.poll_multi } : {}),
+    ...(m.mention_all ? { mention_all: true } : {}),
+    ...(m.relance_heures ? { relance_heures: m.relance_heures } : {}),
+    serie_recur: rule,
+    serie_source: source,
+  })
+  logAudit({
+    username: "system",
+    action: "create_message",
+    target: id,
+    details: { serie: rule, date_envoi: next, destinataire: m.destinataire },
+  })
 }
 
 // ---------------------------------------------------------------- relances

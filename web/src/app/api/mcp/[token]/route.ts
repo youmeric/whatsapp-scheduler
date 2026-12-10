@@ -89,6 +89,26 @@ const MESSAGE_ITEM_SCHEMA = {
       description:
         "Optionnel : nom d'un modèle (voir lister_modeles). Son texte est utilisé si « message » est vide, et sa pièce jointe si « piece_jointe » est absent.",
     },
+    evenement: {
+      type: "object",
+      description:
+        "Optionnel : envoie une invitation à un événement WhatsApp (le message devient le titre). Les destinataires répondent J'y vais / Je n'y vais pas / Peut-être.",
+      properties: {
+        debut: { type: "string", description: "Début : « 24/12/2026 18:00 » ou « 2026-12-24T18:00 »." },
+        fin: { type: "string", description: "Fin (optionnel), même format." },
+        lieu: { type: "string" },
+        description: { type: "string" },
+      },
+      required: ["debut"],
+    },
+    notifier_tous: {
+      type: "boolean",
+      description: "Groupes WhatsApp : notifier tous les membres (mention invisible), même ceux qui ont mis le groupe en sourdine.",
+    },
+    relance_heures: {
+      type: "number",
+      description: "Sondage / événement : relancer ceux qui n'ont pas répondu N heures après l'envoi (ex. 24).",
+    },
     sondage: {
       type: "object",
       description: "Optionnel : transforme le message en sondage WhatsApp.",
@@ -182,7 +202,7 @@ const TOOLS = [
   {
     name: "programmer_messages",
     description:
-      "Programme un ou plusieurs messages WhatsApp (jusqu'à 500 lignes ; chaque ligne peut viser plusieurs destinataires). Tout est vérifié d'abord : si une ligne est invalide (destinataire inconnu, date passée…), RIEN n'est créé et les erreurs sont renvoyées pour correction. Utiliser verification_seule=true pour un essai à blanc.",
+      "Programme un ou plusieurs messages WhatsApp, sondages ou événements (jusqu'à 500 lignes ; chaque ligne peut viser plusieurs destinataires). Tout est vérifié d'abord : si une ligne est invalide (destinataire inconnu, date passée…), RIEN n'est créé et les erreurs sont renvoyées pour correction. Utiliser verification_seule=true pour un essai à blanc.",
     inputSchema: {
       type: "object",
       properties: {
@@ -363,6 +383,15 @@ async function callTool(name: string, args: Args): Promise<ToolResult> {
           destinataire: labelFor(m.destinataire, dir),
           message: m.message,
           ...(m.type === "poll" ? { sondage: m.poll_options } : {}),
+          ...(m.type === "event"
+            ? {
+                evenement: {
+                  debut: m.event_start,
+                  ...(m.event_end ? { fin: m.event_end } : {}),
+                  ...(m.event_location ? { lieu: m.event_location } : {}),
+                },
+              }
+            : {}),
           ...(m.attachment_filename ? { piece_jointe: m.attachment_filename } : {}),
           envoye: m.envoye,
           ...(m.pause ? { en_pause: true } : {}),
@@ -407,7 +436,20 @@ async function callTool(name: string, args: Args): Promise<ToolResult> {
           else att = r
         }
         if (att && sondage) errs.push("un sondage ne peut pas avoir de pièce jointe")
+        const ev = it.evenement as Args | undefined
         return {
+          ...(ev && str(ev.debut)
+            ? {
+                evenement: {
+                  debut: str(ev.debut),
+                  fin: str(ev.fin) || undefined,
+                  lieu: str(ev.lieu) || undefined,
+                  description: str(ev.description) || undefined,
+                },
+              }
+            : {}),
+          ...(it.notifier_tous === true ? { notifier_tous: true } : {}),
+          ...(Number(it.relance_heures) > 0 ? { relance_heures: Number(it.relance_heures) } : {}),
           ...(att ? { attachment_url: att.url, attachment_filename: att.filename } : {}),
           date: str(it.date),
           heure: it.heure ? str(it.heure) : undefined,
@@ -442,6 +484,8 @@ async function callTool(name: string, args: Args): Promise<ToolResult> {
         heure: r.heure ?? "10:00",
         destinataires: r.labels,
         ...(r.attachment_filename ? { piece_jointe: r.attachment_filename } : {}),
+        ...(r.type === "event" ? { evenement: r.event_start } : {}),
+        ...(r.type === "poll" ? { sondage: r.poll_options } : {}),
       }))
 
       if (errors.length > 0) {

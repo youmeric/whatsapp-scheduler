@@ -22,6 +22,7 @@ export function proxy(request: NextRequest) {
     pathname.startsWith("/api/poll-vote") ||
     pathname.startsWith("/api/bot-event") ||
     pathname.startsWith("/api/incoming") ||
+    pathname.startsWith("/api/receipt") ||
     pathname.startsWith("/api/backup") ||
     // /api/mcp/<token> : connecteur Claude, protégé par le jeton dans l'URL.
     pathname.startsWith("/api/mcp/") ||

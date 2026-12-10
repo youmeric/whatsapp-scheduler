@@ -46,6 +46,7 @@ import {
 import { cn } from "@/lib/utils"
 import { digitsOnly, isGroupAddress, toWhatsappAddress } from "@/lib/phone"
 import { SendTestButton } from "@/components/send-test-button"
+import { seriesDates } from "@/lib/recurrence"
 import type { Recipient, RecipientGroup, Template } from "@/lib/types"
 import {
   createMessageAction,
@@ -76,14 +77,22 @@ function startOfToday(): Date {
 }
 
 
-type RecurOption = "none" | "weekly" | "monthly"
+type RecurOption = "none" | "daily" | "weekdays" | "weekly" | "monthly"
+type RecurEnd = "count" | "until" | "forever"
 
 // Value → label maps so base-ui's <SelectValue> shows the label (not the raw
 // value like "none") in the trigger when the popup is closed.
 const RECUR_ITEMS: Record<string, string> = {
   none: "Pas de répétition",
+  daily: "Tous les jours",
+  weekdays: "En semaine (lun-ven)",
   weekly: "Toutes les semaines",
   monthly: "Tous les mois",
+}
+const RECUR_END_ITEMS: Record<string, string> = {
+  count: "Nombre d'envois",
+  until: "Jusqu'au…",
+  forever: "Sans fin",
 }
 const RECUR_COUNTS = [2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 26, 52]
 const RECUR_COUNT_ITEMS: Record<string, string> = Object.fromEntries(
@@ -119,6 +128,8 @@ export function NewMessageForm({
   const [pollMulti, setPollMulti] = useState<boolean>(false)
   const [recur, setRecur] = useState<RecurOption>("none")
   const [recurCount, setRecurCount] = useState<string>("4")
+  const [recurEnd, setRecurEnd] = useState<RecurEnd>("count")
+  const [recurUntil, setRecurUntil] = useState<string>("")
   const [rotation, setRotation] = useState<boolean>(false)
   const [templateId, setTemplateId] = useState<string>("")
   const [attachment, setAttachment] = useState<AttachmentValue>(null)
@@ -145,7 +156,8 @@ export function NewMessageForm({
     message.trim().length > 0 &&
     charsLeft >= 0 &&
     (type !== "poll" || validPollOptions.length >= 2) &&
-    (type !== "event" || eventStart.length > 0)
+    (type !== "event" || eventStart.length > 0) &&
+    (recur === "none" || recurEnd !== "until" || /^\d{4}-\d{2}-\d{2}$/.test(recurUntil))
 
   function setOption(i: number, val: string) {
     setPollOptions((prev) => prev.map((o, idx) => (idx === i ? val : o)))
@@ -159,9 +171,17 @@ export function NewMessageForm({
     )
   }
 
-  // Rotation only applies with a recurrence.
-  const rotationActive = rotation && recur !== "none"
-  const occurrences = recur === "none" ? 1 : Number(recurCount)
+  // Rotation only applies with a bounded recurrence.
+  const forever = recur !== "none" && recurEnd === "forever"
+  const rotationActive = rotation && recur !== "none" && !forever
+  const occurrences =
+    recur === "none" || forever
+      ? 1
+      : recurEnd === "until"
+        ? date && /^\d{4}-\d{2}-\d{2}$/.test(recurUntil)
+          ? seriesDates(toIsoDate(date), recur, { until: recurUntil }).length
+          : 0
+        : Number(recurCount)
   // Rotation → 1 recipient per send (total = number of sends).
   // Otherwise → recipients × occurrences.
   const totalMessages = rotationActive
@@ -243,6 +263,8 @@ export function NewMessageForm({
           />
           <input type="hidden" name="recur" value={recur} />
           <input type="hidden" name="recur_count" value={recurCount} />
+          <input type="hidden" name="recur_end" value={recurEnd} />
+          <input type="hidden" name="recur_until" value={recurUntil} />
           <input type="hidden" name="type" value={type} />
           {type === "poll" && (
             <>
@@ -626,7 +648,7 @@ export function NewMessageForm({
               <Repeat className="size-3.5 text-muted-foreground" />
               Répétition
             </Label>
-            <div className="grid grid-cols-1 sm:grid-cols-[1fr_140px] gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <Select
                 items={RECUR_ITEMS}
                 value={recur}
@@ -637,11 +659,39 @@ export function NewMessageForm({
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">Pas de répétition</SelectItem>
+                  <SelectItem value="daily">Tous les jours</SelectItem>
+                  <SelectItem value="weekdays">En semaine (lun-ven)</SelectItem>
                   <SelectItem value="weekly">Toutes les semaines</SelectItem>
                   <SelectItem value="monthly">Tous les mois</SelectItem>
                 </SelectContent>
               </Select>
               {recur !== "none" && (
+                <Select
+                  items={RECUR_END_ITEMS}
+                  value={recurEnd}
+                  onValueChange={(v) => setRecurEnd((v ?? "count") as RecurEnd)}
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="count">Nombre d&apos;envois</SelectItem>
+                    <SelectItem value="until">Jusqu&apos;au…</SelectItem>
+                    <SelectItem value="forever">Sans fin</SelectItem>
+                  </SelectContent>
+                </Select>
+              )}
+              {recur !== "none" && recurEnd === "until" && (
+                <Input
+                  type="date"
+                  value={recurUntil}
+                  min={date ? toIsoDate(date) : undefined}
+                  onChange={(e) => setRecurUntil(e.target.value)}
+                  aria-label="Dernier envoi le"
+                  className="sm:col-span-2"
+                />
+              )}
+              {recur !== "none" && recurEnd === "count" && (
                 <Select
                   items={RECUR_COUNT_ITEMS}
                   value={recurCount}
@@ -663,7 +713,7 @@ export function NewMessageForm({
 
             {/* Rotation — only meaningful with a recurrence AND several
                 recipients. Sends go to each recipient in turn, cycling. */}
-            {recur !== "none" && destinataires.length > 1 && (
+            {recur !== "none" && !forever && destinataires.length > 1 && (
               <label className="flex items-start gap-2 text-sm">
                 <Checkbox
                   checked={rotation}
@@ -681,18 +731,22 @@ export function NewMessageForm({
 
             {recur !== "none" && (
               <p className="text-xs text-muted-foreground">
-                {rotationActive ? (
+                {forever ? (
                   <>
-                    {recurCount} envois{" "}
-                    {recur === "weekly" ? "hebdomadaires" : "mensuels"}, en
+                    Envoi {RECUR_ITEMS[recur].toLowerCase()}, sans date de fin :
+                    la prochaine occurrence est créée à chaque envoi. Pour
+                    arrêter, supprime (ou mets en pause) l&apos;occurrence à venir.
+                  </>
+                ) : rotationActive ? (
+                  <>
+                    {occurrences} envois ({RECUR_ITEMS[recur].toLowerCase()}), en
                     alternant les {destinataires.length} destinataires à tour de
                     rôle ({totalMessages} messages au total).
                   </>
                 ) : (
                   <>
-                    {recurCount} envois{" "}
-                    {recur === "weekly" ? "espacés de 7 jours" : "mensuels"} à
-                    partir de la date choisie
+                    {occurrences} envoi{occurrences > 1 ? "s" : ""} (
+                    {RECUR_ITEMS[recur].toLowerCase()}) à partir de la date choisie
                     {destinataires.length > 1
                       ? `, pour chacun des ${destinataires.length} destinataires (${totalMessages} messages au total)`
                       : ""}

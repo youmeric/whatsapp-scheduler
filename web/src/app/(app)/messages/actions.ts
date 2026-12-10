@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache"
 import { randomUUID } from "node:crypto"
 import { getSession } from "@/lib/auth"
 import { getUserPhone, isAdminOrAbove } from "@/lib/db"
+import { MAX_OCCURRENCES, isRecurRule, seriesDates } from "@/lib/recurrence"
 import { logAudit } from "@/lib/audit"
 import { nowLocalDateTime } from "@/lib/datetime"
 import { digitsOnly, toWhatsappAddress } from "@/lib/phone"
@@ -42,25 +43,7 @@ export type CreateMessageState = { error?: string; created?: number } | null
 
 const TIME_RE = /^([0-1]\d|2[0-3]):([0-5]\d)$/
 
-function addDays(iso: string, days: number): string {
-  const [y, m, d] = iso.split("-").map(Number)
-  const dt = new Date(y, m - 1, d)
-  dt.setDate(dt.getDate() + days)
-  const yy = dt.getFullYear()
-  const mm = String(dt.getMonth() + 1).padStart(2, "0")
-  const dd = String(dt.getDate()).padStart(2, "0")
-  return `${yy}-${mm}-${dd}`
-}
 
-function addMonths(iso: string, months: number): string {
-  const [y, m, d] = iso.split("-").map(Number)
-  const dt = new Date(y, m - 1, d)
-  dt.setMonth(dt.getMonth() + months)
-  const yy = dt.getFullYear()
-  const mm = String(dt.getMonth() + 1).padStart(2, "0")
-  const dd = String(dt.getDate()).padStart(2, "0")
-  return `${yy}-${mm}-${dd}`
-}
 
 export async function createMessageAction(
   _prev: CreateMessageState,
@@ -108,13 +91,18 @@ export async function createMessageAction(
   const mentionAll = String(formData.get("mention_all") ?? "") === "on"
   const relanceHeures = Number(formData.get("relance_heures") ?? "") || undefined
 
-  // Recurring options. "none" = single message; "weekly" / "monthly" repeat.
-  const recur = String(formData.get("recur") ?? "none")
+  // Répétition : "none" ou une règle (daily / weekdays / weekly / monthly),
+  // bornée par un nombre d'envois, une date de fin, ou sans fin.
+  const recurRaw = String(formData.get("recur") ?? "none")
+  const recur = isRecurRule(recurRaw) ? recurRaw : "none"
+  const recurEnd = String(formData.get("recur_end") ?? "count")
+  const recurUntil = String(formData.get("recur_until") ?? "")
   const recurCountRaw = Number(formData.get("recur_count") ?? "1")
   const recurCount = Math.min(
     Math.max(Number.isFinite(recurCountRaw) ? recurCountRaw : 1, 1),
-    12
+    MAX_OCCURRENCES
   )
+  const forever = recur !== "none" && recurEnd === "forever"
 
   // Validation
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date_envoi)) {
@@ -152,12 +140,18 @@ export async function createMessageAction(
     }
   }
 
-  // Build the list of dates we need to create.
-  const dates: string[] = [date_envoi]
-  if (recur === "weekly") {
-    for (let i = 1; i < recurCount; i++) dates.push(addDays(date_envoi, i * 7))
-  } else if (recur === "monthly") {
-    for (let i = 1; i < recurCount; i++) dates.push(addMonths(date_envoi, i))
+  // Dates à créer. Série sans fin : seule la 1re occurrence est créée, la
+  // suivante l'est automatiquement à chaque envoi.
+  let dates: string[] = [date_envoi]
+  if (recur !== "none" && !forever) {
+    if (recurEnd === "until") {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(recurUntil) || recurUntil < date_envoi) {
+        return { error: "Date de fin de répétition invalide." }
+      }
+      dates = seriesDates(date_envoi, recur, { until: recurUntil })
+    } else {
+      dates = seriesDates(date_envoi, recur, { count: recurCount })
+    }
   }
 
   const attachment_url = attachment_url_raw || undefined
@@ -167,7 +161,7 @@ export async function createMessageAction(
   // cross-product, each successive send goes to the next recipient in the
   // roster (cycling), e.g. week 1 → A, week 2 → B, week 3 → A…
   const rotation =
-    String(formData.get("rotation") ?? "") === "on" && recur !== "none"
+    String(formData.get("rotation") ?? "") === "on" && recur !== "none" && !forever
 
   // Build the (destinataire, date) jobs to create.
   const jobs: { destinataire: string; date: string }[] = []
@@ -225,6 +219,7 @@ export async function createMessageAction(
       ...(isEvent ? { type: "event" as const, ...eventFields } : {}),
       ...(mentionAll && job.destinataire.endsWith("@g.us") ? { mention_all: true } : {}),
       ...((isPoll || isEvent) && relanceHeures ? { relance_heures: relanceHeures } : {}),
+      ...(forever ? { serie_recur: recur, serie_source: message } : {}),
     })
     if (!result.ok) {
       // Stop on first error; report partial success if any.
@@ -244,6 +239,7 @@ export async function createMessageAction(
         destinataire: job.destinataire,
         ...(heure_envoi ? { heure_envoi } : {}),
         recurring: recur !== "none",
+        ...(forever ? { serie: "sans fin" } : {}),
         ...(rotation ? { rotation: true } : {}),
       },
     })
@@ -540,6 +536,8 @@ export async function updateMessageAction(
     // Un sondage n'a pas de pièce jointe.
     attachment_url: isPoll ? "" : attachment_url,
     attachment_filename: isPoll ? "" : attachment_filename,
+    // Série sans fin : les prochaines occurrences reprennent le texte modifié.
+    ...(target.serie_recur ? { serie_source: message } : {}),
   })
   if (!result.ok) {
     return { error: `Erreur : ${result.error}` }

@@ -133,6 +133,15 @@ export function ImportMessagesForm() {
               <b>Sondage</b> : remplir <b>choix</b> (« Oui|Non ») ; le message
               devient la question. <b>multiple</b> = oui pour plusieurs réponses.
             </li>
+            <li>
+              <b>Événement</b> : remplir <b>debut</b> (« 24/12/2026 18:00 ») ; le
+              message devient le titre. Facultatif : <b>fin</b>, <b>lieu</b>,{" "}
+              <b>description</b>.
+            </li>
+            <li>
+              Options : <b>notifier</b> = oui (groupes : notifier tout le monde),{" "}
+              <b>relance</b> = nombre d&apos;heures (sondages / événements).
+            </li>
           </ul>
           <Textarea
             value={text}
@@ -222,6 +231,12 @@ export function ImportMessagesForm() {
                         {r.type === "poll" && (
                           <Badge variant="outline" className="mb-1">
                             Sondage
+                          </Badge>
+                        )}
+                        {r.type === "event" && (
+                          <Badge variant="outline" className="mb-1">
+                            Événement · {r.event_start?.replace("T", " ")}
+                            {r.event_location ? ` · ${r.event_location}` : ""}
                           </Badge>
                         )}
                         <p className="line-clamp-3 whitespace-pre-wrap text-sm">

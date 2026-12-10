@@ -199,8 +199,24 @@ export type ScheduleInput = {
   destinataires: string[]
   message: string
   sondage?: { choix: string[]; multiple?: boolean }
+  /** Événement WhatsApp : message = titre. Dates « 24/12/2026 18:00 », « 2026-12-24T18:00 »… */
+  evenement?: { debut: string; fin?: string; lieu?: string; description?: string }
+  /** Groupe : notifier tous les membres (mention invisible). */
+  notifier_tous?: boolean
+  /** Sondage / événement : relancer les non-répondants N heures après l'envoi. */
+  relance_heures?: number
   attachment_url?: string
   attachment_filename?: string
+}
+
+/** « 24/12/2026 18:00 », « 24/12 18h », « 2026-12-24T18:00 » → "YYYY-MM-DDTHH:MM". */
+export function parseDateTime(input: string): string | null {
+  const s = input.trim()
+  const m = s.match(/^(.+?)(?:[T\s]+|\s*à\s*)(\d{1,2}\s*(?:[:hH]\s*\d{0,2})?)$/)
+  if (!m) return null
+  const d = parseDate(m[1].trim())
+  const t = parseTime(m[2].trim())
+  return d && t ? `${d}T${t}` : null
 }
 
 export type PreparedRow = {
@@ -210,9 +226,15 @@ export type PreparedRow = {
   addresses: string[]
   labels: string[]
   message: string
-  type: "text" | "poll"
+  type: "text" | "poll" | "event"
   poll_options?: string[]
   poll_multi?: boolean
+  event_start?: string
+  event_end?: string
+  event_location?: string
+  event_description?: string
+  mention_all?: boolean
+  relance_heures?: number
   attachment_url?: string
   attachment_filename?: string
   errors: string[]
@@ -263,9 +285,27 @@ export function prepareRows(
 
     const message = (inp.message ?? "").replace(/\\n/g, "\n").trim()
     const isPoll = !!inp.sondage
-    if (!message && !(inp.attachment_url && !isPoll)) {
-      errors.push(isPoll ? "question vide" : "message vide")
+    const isEvent = !!inp.evenement
+    if (!message && !(inp.attachment_url && !isPoll && !isEvent)) {
+      errors.push(isPoll ? "question vide" : isEvent ? "titre de l'événement vide" : "message vide")
     }
+    if (isPoll && isEvent) errors.push("une ligne ne peut pas être à la fois un sondage et un événement")
+    if (isEvent && inp.attachment_url) errors.push("un événement ne peut pas avoir de pièce jointe")
+    let event_start: string | undefined
+    let event_end: string | undefined
+    if (isEvent) {
+      event_start = parseDateTime(inp.evenement!.debut ?? "") ?? undefined
+      if (!event_start) errors.push(`début d'événement invalide « ${inp.evenement!.debut ?? ""} » (ex. 24/12/2026 18:00)`)
+      if (inp.evenement!.fin?.trim()) {
+        event_end = parseDateTime(inp.evenement!.fin) ?? undefined
+        if (!event_end) errors.push(`fin d'événement invalide « ${inp.evenement!.fin} »`)
+        else if (event_start && event_end <= event_start) errors.push("la fin de l'événement est avant le début")
+      }
+    }
+    const relance =
+      inp.relance_heures && inp.relance_heures > 0 ? Math.min(Math.trunc(inp.relance_heures), 168) : undefined
+    if (relance && !isPoll && !isEvent) warnings.push("relance ignorée (seulement pour sondages et événements)")
+
     if (message.length > 1500) errors.push("message trop long (max 1500)")
 
     let poll_options: string[] | undefined
@@ -283,13 +323,22 @@ export function prepareRows(
       addresses: unique,
       labels: unique.map((a) => labelFor(a, dir)),
       message,
-      type: isPoll ? "poll" : "text",
+      type: isPoll ? "poll" : isEvent ? "event" : "text",
       ...(isPoll
         ? { poll_options, poll_multi: !!inp.sondage?.multiple }
-        : {
-            attachment_url: inp.attachment_url || undefined,
-            attachment_filename: inp.attachment_filename || undefined,
-          }),
+        : isEvent
+          ? {
+              event_start,
+              event_end,
+              event_location: inp.evenement!.lieu?.trim() || undefined,
+              event_description: inp.evenement!.description?.trim() || undefined,
+            }
+          : {
+              attachment_url: inp.attachment_url || undefined,
+              attachment_filename: inp.attachment_filename || undefined,
+            }),
+      ...(inp.notifier_tous ? { mention_all: true } : {}),
+      ...(relance && (isPoll || isEvent) ? { relance_heures: relance } : {}),
       errors,
       warnings,
     }
@@ -333,13 +382,23 @@ export async function createPreparedRows(
         message,
         cree_par: opts.username,
         cree_le,
+        ...(row.mention_all && isGroupAddress(address) ? { mention_all: true } : {}),
+        ...(row.relance_heures ? { relance_heures: row.relance_heures } : {}),
         ...(row.type === "poll"
           ? {
               type: "poll" as const,
               poll_options: row.poll_options,
               poll_multi: row.poll_multi,
             }
-          : {
+          : row.type === "event"
+            ? {
+                type: "event" as const,
+                event_start: row.event_start,
+                event_end: row.event_end,
+                event_location: row.event_location,
+                event_description: row.event_description,
+              }
+            : {
               ...(row.attachment_url ? { attachment_url: row.attachment_url } : {}),
               ...(row.attachment_filename
                 ? { attachment_filename: row.attachment_filename }
@@ -411,7 +470,19 @@ export function parseDelimited(text: string): string[][] {
   return rows.filter((r) => r.some((c) => c.trim() !== ""))
 }
 
-type Col = "date" | "heure" | "destinataire" | "message" | "choix" | "multiple"
+type Col =
+  | "date"
+  | "heure"
+  | "destinataire"
+  | "message"
+  | "choix"
+  | "multiple"
+  | "debut"
+  | "fin"
+  | "lieu"
+  | "description"
+  | "notifier"
+  | "relance"
 
 const HEADER_ALIASES: Record<string, Col> = {
   date: "date",
@@ -435,6 +506,19 @@ const HEADER_ALIASES: Record<string, Col> = {
   multiple: "multiple",
   multi: "multiple",
   poll_multi: "multiple",
+  debut: "debut",
+  debut_evenement: "debut",
+  evenement: "debut",
+  fin: "fin",
+  fin_evenement: "fin",
+  lieu: "lieu",
+  description: "description",
+  notifier: "notifier",
+  notifier_tous: "notifier",
+  tout_le_monde: "notifier",
+  mention: "notifier",
+  relance: "relance",
+  relance_heures: "relance",
 }
 
 const POSITIONAL: Col[] = ["date", "heure", "destinataire", "message", "choix", "multiple"]
@@ -469,6 +553,9 @@ export function parseImportText(text: string): {
     }
     const choix = get("choix")
     const multi = fold(get("multiple"))
+    const yes = (v: string) => ["oui", "o", "x", "1", "true", "vrai", "yes"].includes(fold(v))
+    const debut = get("debut")
+    const relance = parseInt(get("relance"), 10)
     inputs.push({
       date: get("date"),
       heure: get("heure") || undefined,
@@ -485,6 +572,18 @@ export function parseImportText(text: string): {
             },
           }
         : {}),
+      ...(debut
+        ? {
+            evenement: {
+              debut,
+              fin: get("fin") || undefined,
+              lieu: get("lieu") || undefined,
+              description: get("description") || undefined,
+            },
+          }
+        : {}),
+      ...(yes(get("notifier")) ? { notifier_tous: true } : {}),
+      ...(relance > 0 ? { relance_heures: relance } : {}),
     })
     parseErrors.push([])
   }

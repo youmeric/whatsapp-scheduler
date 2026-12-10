@@ -13,8 +13,12 @@ Session dans `tokens/baileys/`. Liaison : QR code ou **code d'appairage**
 ```bash
 cd bot
 cp .env.production.example .env.production   # remplir SITE_URL, SITE_API_KEY (+ BOT_API_KEY)
-docker compose up -d --build
+docker compose pull && docker compose up -d
 ```
+
+L'image `ghcr.io/youmeric/whatsapp-scheduler-bot` est construite par GitHub
+Actions à chaque push sur `main` (comme celle du site). Mise à jour :
+`docker compose pull && docker compose up -d`.
 
 Le bot n'est pas exposé sur Internet (port lié à 127.0.0.1). Le site et n8n
 le joignent à `http://whatsapp-bot:3000` via le réseau Docker `proxy`.
