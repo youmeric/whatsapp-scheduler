@@ -3,6 +3,16 @@
 // Otherwise falls back to the in-memory mocks below — useful for frontend-only dev.
 
 import type { Recipient, ScheduledMessage } from "./types"
+import {
+  isSqliteStorage,
+  storeDeleteMessage,
+  storeDeleteRecipient,
+  storeInsertMessage,
+  storeListMessages,
+  storeListRecipients,
+  storeUpdateMessage,
+  storeUpsertRecipient,
+} from "./store"
 
 // ---------- mocks (used when N8N_WEBHOOK_BASE is not set) ----------
 
@@ -143,6 +153,12 @@ function normalizeRecipient(raw: unknown): Recipient | null {
 // ---------- public API ----------
 
 export async function getMessages(): Promise<ScheduledMessage[]> {
+  if (isSqliteStorage()) return storeListMessages()
+  return fetchSheetMessages()
+}
+
+/** Lecture brute du Google Sheet via n8n (mode historique + import). */
+export async function fetchSheetMessages(): Promise<ScheduledMessage[]> {
   const base = getBase()
   if (!base) return MOCK_MESSAGES
 
@@ -161,6 +177,12 @@ export async function getMessages(): Promise<ScheduledMessage[]> {
 }
 
 export async function getRecipients(): Promise<Recipient[]> {
+  if (isSqliteStorage()) return storeListRecipients()
+  return fetchSheetRecipients()
+}
+
+/** Lecture brute de la feuille 2 via n8n (mode historique + import). */
+export async function fetchSheetRecipients(): Promise<Recipient[]> {
   const base = getBase()
   if (!base) return MOCK_RECIPIENTS
 
@@ -181,6 +203,10 @@ export async function getRecipients(): Promise<Recipient[]> {
 export async function postRecipient(
   r: Recipient
 ): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (isSqliteStorage()) {
+    storeUpsertRecipient(r)
+    return { ok: true }
+  }
   const base = getBase()
   if (!base) {
     console.log("[mock] would POST /recipients:", r)
@@ -208,6 +234,11 @@ export async function deleteRecipient(
   nom: string,
   numero: string
 ): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (isSqliteStorage()) {
+    return storeDeleteRecipient(nom, numero)
+      ? { ok: true }
+      : { ok: false, error: "Contact introuvable" }
+  }
   const base = getBase()
   if (!base) {
     console.log("[mock] would DELETE /recipients:", { nom, numero })
@@ -254,6 +285,11 @@ export async function putMessage(
     >
   >
 ): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (isSqliteStorage()) {
+    return storeUpdateMessage(id, partial)
+      ? { ok: true }
+      : { ok: false, error: "Message introuvable" }
+  }
   const base = getBase()
   // Sérialise les options de sondage en "a|b|c" pour la cellule Sheet.
   const { poll_options, ...restPartial } = partial
@@ -287,6 +323,11 @@ export async function putMessage(
 export async function deleteMessage(
   id: string
 ): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (isSqliteStorage()) {
+    return storeDeleteMessage(id)
+      ? { ok: true }
+      : { ok: false, error: "Message introuvable" }
+  }
   const base = getBase()
   if (!base) {
     console.log("[mock] would DELETE /messages:", id)
@@ -315,6 +356,11 @@ export async function deleteMessage(
 export async function postMessage(
   msg: Omit<ScheduledMessage, "envoye"> & { envoye?: boolean }
 ): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (isSqliteStorage()) {
+    return storeInsertMessage(msg)
+      ? { ok: true }
+      : { ok: false, error: "Un message avec cet id existe déjà" }
+  }
   const base = getBase()
   // Sérialise les options de sondage en chaîne "a|b|c" pour la cellule Sheet.
   const { poll_options, ...rest } = msg

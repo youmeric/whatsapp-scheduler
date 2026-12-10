@@ -123,8 +123,10 @@ export function waGroupsAsRecipients(groups: WaGroup[]): Recipient[] {
   return groups.map((g) => ({ nom: `👥 ${g.name}`, numero: g.id }))
 }
 
-/** Envoi immédiat (hors planning) — utilisé pour « M'envoyer un test ». */
+/** Envoi immédiat : « M'envoyer un test » et planificateur (STORAGE=sqlite). */
 export async function botSendNow(payload: {
+  /** Notre id de message : le bot s'en sert pour relayer accusés et votes. */
+  id?: string
   to: string
   message?: string
   attachment_url?: string

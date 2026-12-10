@@ -4,6 +4,10 @@ import { isAdminOrAbove } from "@/lib/db"
 import { getBotBase, getWaGroups } from "@/lib/bot"
 import { WhatsappStatusPanel } from "@/components/whatsapp-status-panel"
 import { WaGroupsList } from "@/components/wa-groups-list"
+import { StorageCard } from "@/components/storage-card"
+import { getSetting } from "@/lib/db"
+import { getMessages, getRecipients } from "@/lib/data"
+import { isSqliteStorage } from "@/lib/store"
 
 export const dynamic = "force-dynamic"
 
@@ -14,6 +18,10 @@ export default async function WhatsappPage() {
 
   const configured = !!getBotBase()
   const groups = configured ? await getWaGroups() : []
+  const sqlite = isSqliteStorage()
+  const [messages, recipients] = sqlite
+    ? await Promise.all([getMessages(), getRecipients()])
+    : [[], []]
 
   return (
     <div className="flex flex-col gap-6 max-w-3xl">
@@ -24,6 +32,14 @@ export default async function WhatsappPage() {
           disponibles comme destinataires.
         </p>
       </div>
+      <StorageCard
+        sqlite={sqlite}
+        messages={messages.length}
+        pending={messages.filter((m) => !m.envoye).length}
+        recipients={recipients.length}
+        importInfo={sqlite ? getSetting("sheet_import_done") : null}
+        canReimport={!!process.env.N8N_WEBHOOK_BASE?.trim()}
+      />
       {configured ? (
         <>
           <WhatsappStatusPanel />

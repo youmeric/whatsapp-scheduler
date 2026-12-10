@@ -1,0 +1,199 @@
+// Envoi des messages programmés par le site lui-même (STORAGE=sqlite) —
+// remplace le workflow n8n « WhatsApp Web Automatisé » + Google Sheets.
+//
+// Toutes les 30 s : messages non envoyés, non en pause, sans erreur, dont
+// l'heure est passée (rattrapage limité à 7 jours, comme l'ancien workflow)
+// → POST /send au bot, un par un (le bot espace lui-même les envois).
+//
+// Échecs :
+//   - bot injoignable / pas prêt (503) → on réessaie au prochain passage,
+//     sans compter de tentative (le bot est en cours de reconnexion) ;
+//   - autre erreur → tentative comptée ; au bout de MAX_ATTEMPTS le message
+//     passe en erreur (visible sur le site, bouton « Réessayer ») + alerte.
+
+import { botSendNow, getBotBase } from "./bot"
+import { fetchSheetMessages, fetchSheetRecipients } from "./data"
+import { getSetting, setSetting } from "./db"
+import { nowLocalDateTime } from "./datetime"
+import { logAudit } from "./audit"
+import { sendPush } from "./push"
+import { broadcast } from "./sse-bus"
+import {
+  isSqliteStorage,
+  storeCountMessages,
+  storeCountRecipients,
+  storeDueMessages,
+  storeInsertMessage,
+  storeMarkFailure,
+  storeMarkSent,
+  storeSetError,
+  storeUpsertRecipient,
+} from "./store"
+
+const TICK_MS = 30_000
+const MAX_ATTEMPTS = 3
+const CATCH_UP_DAYS = 7
+
+declare global {
+  var __schedulerTimer: ReturnType<typeof setInterval> | undefined
+  var __schedulerRunning: boolean | undefined
+}
+
+// ---------------------------------------------------------------- import Sheet
+
+export type ImportReport = {
+  messages: number
+  messagesSkipped: number
+  recipients: number
+}
+
+/**
+ * Copie le Google Sheet (via les webhooks n8n GET /messages et /recipients)
+ * dans SQLite. Idempotent : un message déjà présent (même id) n'est pas
+ * modifié ; un contact existant est simplement renommé si besoin.
+ */
+export async function importFromSheet(): Promise<ImportReport> {
+  const [messages, recipients] = await Promise.all([
+    fetchSheetMessages(),
+    fetchSheetRecipients(),
+  ])
+  let inserted = 0
+  for (const m of messages) {
+    if (storeInsertMessage(m)) inserted++
+  }
+  for (const r of recipients) storeUpsertRecipient(r)
+  return {
+    messages: inserted,
+    messagesSkipped: messages.length - inserted,
+    recipients: recipients.length,
+  }
+}
+
+/** Import automatique au 1er démarrage en mode SQLite (base vide). */
+async function autoImportOnce(): Promise<void> {
+  if (getSetting("sheet_import_done")) return
+  if (!process.env.N8N_WEBHOOK_BASE?.trim()) {
+    setSetting("sheet_import_done", "skipped (pas de N8N_WEBHOOK_BASE)")
+    return
+  }
+  if (storeCountMessages() > 0 || storeCountRecipients() > 0) {
+    setSetting("sheet_import_done", "skipped (base non vide)")
+    return
+  }
+  const report = await importFromSheet()
+  setSetting(
+    "sheet_import_done",
+    `le ${nowLocalDateTime()} — ${report.messages} message(s), ${report.recipients} contact(s)`
+  )
+  console.log("[scheduler] import Google Sheets →", report)
+  logAudit({ username: "system", action: "import_messages", details: { source: "google_sheet", ...report } })
+}
+
+// ---------------------------------------------------------------- envoi
+
+function minDate(): string {
+  const d = new Date()
+  d.setDate(d.getDate() - CATCH_UP_DAYS)
+  const p = (n: number) => String(n).padStart(2, "0")
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+
+/** "33612345678" → "33612345678@c.us" ; les adresses complètes restent telles quelles. */
+function toChatId(dest: string): string {
+  const t = dest.trim()
+  return t.includes("@") ? t : `${t.replace(/\D/g, "")}@c.us`
+}
+
+function isTransient(error: string): boolean {
+  return /non prêt|HTTP 503|Unauthorized|HTTP 401|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|fetch failed|aborted|timeout|Bot non configuré/i.test(
+    error
+  )
+}
+
+export async function runSchedulerTick(): Promise<void> {
+  if (!isSqliteStorage() || !getBotBase()) return
+  if (globalThis.__schedulerRunning) return // un passage à la fois
+  globalThis.__schedulerRunning = true
+  try {
+    await autoImportOnce()
+    const now = nowLocalDateTime().slice(0, 16) // "YYYY-MM-DD HH:MM"
+    const due = storeDueMessages(now, minDate())
+    for (const m of due) {
+      const r = await botSendNow({
+        id: m.id,
+        to: toChatId(m.destinataire),
+        message: m.message,
+        ...(m.type === "poll"
+          ? { type: "poll" as const, poll_options: m.poll_options, poll_multi: m.poll_multi }
+          : {
+              ...(m.attachment_url ? { attachment_url: m.attachment_url } : {}),
+              ...(m.attachment_filename ? { attachment_filename: m.attachment_filename } : {}),
+            }),
+      })
+      if (r.ok) {
+        storeMarkSent(m.id)
+        broadcast({
+          type: "message_sent",
+          id: m.id,
+          destinataire: m.destinataire,
+          date_envoi: m.date_envoi,
+        })
+        continue
+      }
+      if (isTransient(r.error)) {
+        // Bot indisponible : inutile d'insister sur les suivants ce passage-ci.
+        console.warn("[scheduler] bot indisponible, nouvel essai au prochain passage:", r.error)
+        break
+      }
+      const attempts = storeMarkFailure(m.id)
+      if (attempts >= MAX_ATTEMPTS) {
+        storeSetError(m.id, r.error)
+        console.error(`[scheduler] échec définitif ${m.id}:`, r.error)
+        await alertFailure(m.destinataire, m.date_envoi, r.error)
+      } else {
+        console.warn(`[scheduler] échec ${attempts}/${MAX_ATTEMPTS} ${m.id}:`, r.error)
+      }
+    }
+  } catch (err) {
+    console.error("[scheduler] passage en erreur:", err)
+  } finally {
+    globalThis.__schedulerRunning = false
+  }
+}
+
+async function alertFailure(dest: string, date: string, error: string): Promise<void> {
+  const title = "❌ Message WhatsApp non envoyé"
+  const body = `Destinataire ${dest} (prévu le ${date}) : ${error}`
+  await Promise.allSettled([
+    sendPush({ title, body, url: "/messages", tag: "send-failure" }),
+    (async () => {
+      const url = process.env.ALERT_WEBHOOK_URL?.trim()
+      if (!url) return
+      const base = process.env.SITE_BASE_URL?.replace(/\/+$/, "") ?? ""
+      await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "send_failure",
+          title,
+          body,
+          state: "",
+          reason: error,
+          url: `${base}/messages`,
+          at: new Date().toISOString(),
+        }),
+      })
+    })(),
+  ])
+}
+
+export function startScheduler(): void {
+  if (globalThis.__schedulerTimer) return
+  if (!isSqliteStorage()) {
+    console.log("[scheduler] STORAGE≠sqlite : envoi assuré par n8n / Google Sheets")
+    return
+  }
+  console.log("[scheduler] envoi des messages par le site (STORAGE=sqlite)")
+  setTimeout(() => void runSchedulerTick(), 10_000)
+  globalThis.__schedulerTimer = setInterval(() => void runSchedulerTick(), TICK_MS)
+}

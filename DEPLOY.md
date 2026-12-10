@@ -317,3 +317,18 @@ comme avant.
    `destinataire` telle quelle au bot (`to`). S'il reconstruit l'adresse à
    partir des chiffres + `@c.us`, les envois vers un groupe (`…@g.us`)
    échoueront.
+
+## 10. Sortie de Google Sheets (STORAGE=sqlite)
+
+Avec `STORAGE=sqlite` dans `.env.production` du site :
+
+- messages et contacts sont stockés dans `data/app.db` (sauvegardé chaque jour) ;
+- le site envoie lui-même les messages au bot (vérification toutes les 30 s,
+  rattrapage jusqu'à 7 jours, 3 essais puis erreur + alerte) ;
+- au 1er démarrage, le Google Sheet est importé automatiquement (webhooks n8n
+  GET `/messages` et `/recipients`) ; bouton « Réimporter le Sheet » sur la
+  page WhatsApp pour recopier des lignes ajoutées après coup (sans doublon).
+
+Le workflow n8n « WhatsApp Web Automatisé » doit être **désactivé**, sinon les
+messages partiraient deux fois. Retour en arrière : retirer `STORAGE=sqlite`,
+redémarrer le site, réactiver le workflow.
