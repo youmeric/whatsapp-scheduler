@@ -13,6 +13,9 @@
 # ║        └── uploads/           ← pièces jointes                       ║
 # ╚═══════════════════════════════════════════════════════════════════════╝
 #
+# Prérequis : démarrer le bot d'abord (bot/docker-compose.yml crée le réseau
+# Docker « whatsapp » que ce fichier utilise).
+#
 # Premier lancement :
 #   cd /volume2/docker/whatsapp-scheduler
 #   mkdir -p data && sudo chown -R 1001:1001 data    # 1001 = uid du user `app` dans l'image
@@ -56,6 +59,11 @@ services:
       start_period: 30s
     labels:
       - "com.centurylinklabs.watchtower.enable=true"
+    networks:
+      - default
+      # Réseau partagé avec le bot WhatsApp (créé par bot/docker-compose.yml) :
+      # le site joint le bot à http://whatsapp-bot:3000 (BOT_URL).
+      - whatsapp
 
   # ───────────────────────── (optionnel) Watchtower ─────────────────────────
   # Décommente pour que le NAS pull et redémarre automatiquement quand une
@@ -72,3 +80,7 @@ services:
   #     - WATCHTOWER_CLEANUP=true
   #     - WATCHTOWER_POLL_INTERVAL=300
   #     - WATCHTOWER_LABEL_ENABLE=true
+
+networks:
+  whatsapp:
+    external: true

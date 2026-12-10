@@ -1,11 +1,12 @@
 # docker-compose.yml — bot WhatsApp (wppconnect)
 #
-# Le bot n'est PAS publié sur Internet : le site et n8n le joignent par le
-# réseau Docker partagé « whatsapp », à l'adresse http://whatsapp-bot:3000.
+# Le bot n'est PAS publié sur Internet. Il est joignable à l'adresse
+# http://whatsapp-bot:3000 :
+#   - par le site, via le réseau « whatsapp » (créé par CE fichier) ;
+#   - par n8n, via le réseau Docker de n8n (nom dans N8N_NETWORK du .env).
 #
-#   docker network create whatsapp     # une seule fois sur le serveur
-#   cp .env.example .env               # puis remplir
-#   docker compose up -d --build
+#   cp .env.example .env               # puis remplir (dont N8N_NETWORK)
+#   docker compose up -d --build       # à lancer AVANT le site (crée le réseau)
 #   docker compose logs -f             # QR en ASCII si besoin (ou page « WhatsApp » du site)
 
 services:
@@ -25,7 +26,13 @@ services:
     shm_size: "1gb"            # Chromium manque de /dev/shm sinon
     networks:
       - whatsapp
+      - n8n
 
 networks:
+  # Réseau partagé avec le site (le site le déclare en « external »).
   whatsapp:
+    name: whatsapp
+  # Réseau existant de n8n (voir « docker network ls »), ex. n8n_default.
+  n8n:
     external: true
+    name: ${N8N_NETWORK:?Renseigne N8N_NETWORK dans .env (docker network ls)}
