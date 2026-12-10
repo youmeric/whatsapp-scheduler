@@ -8,6 +8,7 @@ import {
   History,
   LogOut,
   MessageCircle,
+  MessageSquareReply,
   Smartphone,
   User,
   UserCog,
@@ -39,6 +40,7 @@ import { logoutAction } from "@/app/(app)/actions"
 
 const NAV_ITEMS = [
   { href: "/messages", label: "Messages programmés", icon: CalendarClock },
+  { href: "/reponses", label: "Réponses", icon: MessageSquareReply },
   { href: "/recipients", label: "Destinataires", icon: Users },
   { href: "/templates", label: "Modèles", icon: FileText },
 ]
@@ -66,9 +68,11 @@ function roleSubtitle(role: Role): string {
 export function AppSidebar({
   username,
   role,
+  unreadReplies = 0,
 }: {
   username: string
   role: Role
+  unreadReplies?: number
 }) {
   const pathname = usePathname()
   const initials = username.slice(0, 2).toUpperCase()
@@ -108,6 +112,11 @@ export function AppSidebar({
                     >
                       <item.icon />
                       <span>{item.label}</span>
+                      {item.href === "/reponses" && unreadReplies > 0 ? (
+                        <Badge className="ml-auto h-5 min-w-5 px-1.5 tabular-nums">
+                          {unreadReplies}
+                        </Badge>
+                      ) : null}
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                 )

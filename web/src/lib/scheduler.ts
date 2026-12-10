@@ -11,9 +11,9 @@
 //   - autre erreur → tentative comptée ; au bout de MAX_ATTEMPTS le message
 //     passe en erreur (visible sur le site, bouton « Réessayer ») + alerte.
 
-import { botSendNow, getBotBase } from "./bot"
+import { botSendNow, getBotBase, getGroupParticipants } from "./bot"
 import { fetchSheetMessages, fetchSheetRecipients } from "./data"
-import { getSetting, setSetting } from "./db"
+import { getPollVotesMap, getSetting, setSetting } from "./db"
 import { nowLocalDateTime } from "./datetime"
 import { logAudit } from "./audit"
 import { sendPush } from "./push"
@@ -23,6 +23,8 @@ import {
   storeCountMessages,
   storeCountRecipients,
   storeDueMessages,
+  storeDueReminders,
+  storeMarkReminderDone,
   storeInsertMessage,
   storeMarkFailure,
   storeMarkSent,
@@ -123,12 +125,21 @@ export async function runSchedulerTick(): Promise<void> {
         id: m.id,
         to: toChatId(m.destinataire),
         message: m.message,
+        ...(m.mention_all ? { mention_all: true } : {}),
         ...(m.type === "poll"
           ? { type: "poll" as const, poll_options: m.poll_options, poll_multi: m.poll_multi }
-          : {
-              ...(m.attachment_url ? { attachment_url: m.attachment_url } : {}),
-              ...(m.attachment_filename ? { attachment_filename: m.attachment_filename } : {}),
-            }),
+          : m.type === "event"
+            ? {
+                type: "event" as const,
+                event_start: m.event_start,
+                event_end: m.event_end,
+                event_location: m.event_location,
+                event_description: m.event_description,
+              }
+            : {
+                ...(m.attachment_url ? { attachment_url: m.attachment_url } : {}),
+                ...(m.attachment_filename ? { attachment_filename: m.attachment_filename } : {}),
+              }),
       })
       if (r.ok) {
         storeMarkSent(m.id)
@@ -154,6 +165,7 @@ export async function runSchedulerTick(): Promise<void> {
         console.warn(`[scheduler] échec ${attempts}/${MAX_ATTEMPTS} ${m.id}:`, r.error)
       }
     }
+    await runReminders()
   } catch (err) {
     console.error("[scheduler] passage en erreur:", err)
   } finally {
@@ -185,6 +197,57 @@ async function alertFailure(dest: string, date: string, error: string): Promise<
       })
     })(),
   ])
+}
+
+// ---------------------------------------------------------------- relances
+
+/**
+ * Relance des non-répondants d'un sondage / événement, N heures après l'envoi :
+ *   - groupe : UN message dans le groupe qui notifie (mention invisible)
+ *     uniquement ceux qui n'ont pas répondu ;
+ *   - contact : un petit rappel en privé s'il n'a pas répondu.
+ */
+async function runReminders(): Promise<void> {
+  const due = storeDueReminders(nowLocalDateTime())
+  if (due.length === 0) return
+  const votes = getPollVotesMap()
+  for (const m of due) {
+    const voters = new Set((votes[m.id] ?? []).map((v) => v.voter.replace(/\D/g, "")))
+    const what = m.type === "event" ? "l'événement" : "le sondage"
+    let r: { ok: true } | { ok: false; error: string }
+    if (m.destinataire.endsWith("@g.us")) {
+      const members = await getGroupParticipants(m.destinataire)
+      if (!members) continue // bot indisponible : on réessaiera
+      const missing = members.filter((p) => !voters.has(p.address.replace(/\D/g, "")))
+      if (missing.length === 0) {
+        storeMarkReminderDone(m.id)
+        continue
+      }
+      r = await botSendNow({
+        to: m.destinataire,
+        message: `🔔 Rappel : ${missing.length} personne${missing.length > 1 ? "s n'ont" : " n'a"} pas encore répondu à ${what} « ${m.message} ». Merci de répondre 🙏`,
+        mentions: missing.map((p) => p.jid),
+      })
+    } else {
+      if (voters.has(m.destinataire.replace(/\D/g, ""))) {
+        storeMarkReminderDone(m.id)
+        continue
+      }
+      r = await botSendNow({
+        to: toChatId(m.destinataire),
+        message: `🔔 Petit rappel : peux-tu répondre à ${what} « ${m.message} » ? Merci 🙏`,
+      })
+    }
+    if (r.ok || !isTransient(r.error)) {
+      storeMarkReminderDone(m.id)
+      logAudit({
+        username: "system",
+        action: "update_message",
+        target: m.id,
+        details: { relance: r.ok ? "envoyée" : `échec : ${r.error}` },
+      })
+    }
+  }
 }
 
 export function startScheduler(): void {

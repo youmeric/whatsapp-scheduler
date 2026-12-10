@@ -23,6 +23,21 @@ import {
 } from "@/lib/data"
 import type { ScheduledMessage } from "@/lib/types"
 
+const DT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/
+
+function readEventFields(formData: FormData) {
+  const start = String(formData.get("event_start") ?? "").trim()
+  const end = String(formData.get("event_end") ?? "").trim()
+  const location = String(formData.get("event_location") ?? "").trim().slice(0, 200)
+  const description = String(formData.get("event_description") ?? "").trim().slice(0, 1000)
+  return {
+    ...(DT_RE.test(start) ? { event_start: start } : {}),
+    ...(DT_RE.test(end) && end > start ? { event_end: end } : {}),
+    ...(location ? { event_location: location } : {}),
+    ...(description ? { event_description: description } : {}),
+  }
+}
+
 export type CreateMessageState = { error?: string; created?: number } | null
 
 const TIME_RE = /^([0-1]\d|2[0-3]):([0-5]\d)$/
@@ -87,6 +102,12 @@ export async function createMessageAction(
     .filter(Boolean)
   const pollMulti = String(formData.get("poll_multi") ?? "") === "on"
 
+  // Événement WhatsApp : message = titre ; dates "YYYY-MM-DDTHH:MM".
+  const isEvent = String(formData.get("type") ?? "text") === "event"
+  const eventFields = readEventFields(formData)
+  const mentionAll = String(formData.get("mention_all") ?? "") === "on"
+  const relanceHeures = Number(formData.get("relance_heures") ?? "") || undefined
+
   // Recurring options. "none" = single message; "weekly" / "monthly" repeat.
   const recur = String(formData.get("recur") ?? "none")
   const recurCountRaw = Number(formData.get("recur_count") ?? "1")
@@ -118,6 +139,9 @@ export async function createMessageAction(
   }
   if (message.length > 1500) {
     return { error: "Message trop long (max 1500 caractères)." }
+  }
+  if (isEvent && !eventFields.event_start) {
+    return { error: "Indique la date et l'heure de début de l'événement." }
   }
   if (isPoll) {
     if (pollOptions.length < 2) {
@@ -192,12 +216,15 @@ export async function createMessageAction(
       message: finalMessage,
       cree_par: session.username,
       cree_le,
-      // Un sondage n'a pas de pièce jointe.
-      ...(!isPoll && attachment_url ? { attachment_url } : {}),
-      ...(!isPoll && attachment_filename ? { attachment_filename } : {}),
+      // Un sondage / événement n'a pas de pièce jointe.
+      ...(!isPoll && !isEvent && attachment_url ? { attachment_url } : {}),
+      ...(!isPoll && !isEvent && attachment_filename ? { attachment_filename } : {}),
       ...(isPoll
         ? { type: "poll", poll_options: pollOptions, poll_multi: pollMulti }
         : {}),
+      ...(isEvent ? { type: "event" as const, ...eventFields } : {}),
+      ...(mentionAll && job.destinataire.endsWith("@g.us") ? { mention_all: true } : {}),
+      ...((isPoll || isEvent) && relanceHeures ? { relance_heures: relanceHeures } : {}),
     })
     if (!result.ok) {
       // Stop on first error; report partial success if any.
@@ -560,6 +587,9 @@ export async function sendTestAction(formData: FormData): Promise<SendTestState>
   const attachment_filename = String(formData.get("attachment_filename") ?? "").trim()
   if (!message && !attachment_url) return { error: "Message vide." }
   if (isPoll && pollOptions.length < 2) return { error: "Il faut au moins 2 choix." }
+  const isEvent = String(formData.get("type") ?? "text") === "event"
+  const eventFields = readEventFields(formData)
+  if (isEvent && !eventFields.event_start) return { error: "Indique la date de début de l'événement." }
 
   const firstDest = String(formData.get("destinataires") ?? "")
     .split(",")
@@ -588,10 +618,12 @@ export async function sendTestAction(formData: FormData): Promise<SendTestState>
     message: finalMessage,
     ...(isPoll
       ? { type: "poll" as const, poll_options: pollOptions, poll_multi: String(formData.get("poll_multi") ?? "") === "on" }
-      : {
-          ...(attachment_url ? { attachment_url } : {}),
-          ...(attachment_filename ? { attachment_filename } : {}),
-        }),
+      : isEvent
+        ? { type: "event" as const, ...eventFields }
+        : {
+            ...(attachment_url ? { attachment_url } : {}),
+            ...(attachment_filename ? { attachment_filename } : {}),
+          }),
   })
   if (!r.ok) return { error: `Échec de l'envoi : ${r.error}` }
   logAudit({ username: session.username, action: "test_message", target: phone })
@@ -614,10 +646,12 @@ export async function sendTestAction(formData: FormData): Promise<SendTestState>
       cree_le: now,
       ...(isPoll
         ? { type: "poll" as const, poll_options: pollOptions, poll_multi: String(formData.get("poll_multi") ?? "") === "on" }
-        : {
-            ...(attachment_url ? { attachment_url } : {}),
-            ...(attachment_filename ? { attachment_filename } : {}),
-          }),
+        : isEvent
+          ? { type: "event" as const, ...eventFields }
+          : {
+              ...(attachment_url ? { attachment_url } : {}),
+              ...(attachment_filename ? { attachment_filename } : {}),
+            }),
     })
     revalidatePath("/messages")
   }
@@ -684,7 +718,7 @@ export async function editSentMessageAction(
   const text = message.trim()
   if (!text) return { error: "Le message ne peut pas être vide." }
   if (text.length > 1500) return { error: "Message trop long (max 1500 caractères)." }
-  if (r.target.type === "poll" || r.target.attachment_url) {
+  if (r.target.type !== "text" || r.target.attachment_url) {
     return { error: "Seuls les messages texte (sans pièce jointe) peuvent être modifiés." }
   }
   const age = sentAgeMs(r.target.envoye_le)

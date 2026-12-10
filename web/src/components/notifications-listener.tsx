@@ -13,6 +13,7 @@ type SseEvent =
   | { type: "ack"; id: string; ack: number }
   | { type: "poll_vote"; id: string }
   | { type: "bot"; status: "connected" | "disconnected" }
+  | { type: "incoming"; from: string }
   | { type: "ping"; t: number }
 
 export function NotificationsListener() {
@@ -47,6 +48,11 @@ export function NotificationsListener() {
             router.refresh()
           }, 3000)
         }
+      } else if (data.type === "incoming") {
+        toast(`💬 Nouvelle réponse de ${data.from}`, {
+          action: { label: "Voir", onClick: () => router.push("/reponses") },
+        })
+        router.refresh()
       } else if (data.type === "bot") {
         if (data.status === "disconnected") {
           toast.error("WhatsApp déconnecté", {

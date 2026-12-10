@@ -12,11 +12,16 @@
 //   POST /logout   → délie l'appareil et repart sur un nouveau QR
 //   POST /delete   → { id } : supprime pour tout le monde un message envoyé
 //   POST /edit     → { id, message } : modifie le texte d'un message envoyé
+//   GET  /groups/:jid/participants → membres d'un groupe (relances)
+//
+// /send accepte aussi : type "event" (event_start, event_end, event_location,
+// event_description), mention_all (groupe), mentions (liste d'adresses).
 //
 // Événements renvoyés au site (SITE_URL + SITE_API_KEY) :
 //   POST /api/ack        { id, ack }              1 envoyé · 2 reçu · 3 lu · 4 écouté
 //   POST /api/poll-vote  { id, voter, options }   votes de sondage
 //   POST /api/bot-event  { type: "connected"|"disconnected", state, reason }
+//   POST /api/incoming   messages reçus (réponses citées, messages privés)
 //
 // Variables : PORT, BOT_API_KEY, SITE_URL, SITE_API_KEY, TOKENS_DIR,
 //             SEND_DELAY_MIN, SEND_DELAY_MAX, TYPING (voir .env.production.example)
@@ -225,9 +230,87 @@ async function start() {
           postToSite('/api/poll-vote', { id: ourId, voter: await toSiteAddress(voterJid), options });
         }
       }
+      // Réponses à un événement : GOING / NOT_GOING / MAYBE (relayées comme
+      // des « votes » pour réutiliser l'affichage des résultats du site).
+      if (update.eventResponses?.length) {
+        for (const er of update.eventResponses) {
+          const raw = er.response?.response ?? er.eventResponse;
+          const code =
+            typeof raw === 'number' ? ['UNKNOWN', 'GOING', 'NOT_GOING', 'MAYBE'][raw] : String(raw || '');
+          const label = EVENT_LABELS[code];
+          const k = er.eventResponseMessageKey || {};
+          const voterJid = k.participant || k.remoteJid;
+          postToSite('/api/poll-vote', {
+            id: ourId,
+            voter: await toSiteAddress(voterJid),
+            options: label ? [label] : [],
+          });
+        }
+      }
+    }
+  });
+
+  // Messages reçus : réponses aux messages du bot (citation) et messages
+  // privés → boîte de réception du site.
+  sock.ev.on('messages.upsert', async ({ messages, type }) => {
+    if (type !== 'notify') return;
+    for (const m of messages) {
+      try {
+        if (!m.message || m.key.fromMe) continue;
+        const chat = m.key.remoteJid || '';
+        if (chat === 'status@broadcast' || chat.endsWith('@newsletter')) continue;
+        const c = m.message;
+        const inner = c.ephemeralMessage?.message || c.viewOnceMessage?.message || c;
+        const text =
+          inner.conversation ||
+          inner.extendedTextMessage?.text ||
+          inner.imageMessage?.caption ||
+          inner.videoMessage?.caption ||
+          inner.documentMessage?.caption ||
+          (inner.imageMessage ? '📷 Photo' : '') ||
+          (inner.videoMessage ? '🎥 Vidéo' : '') ||
+          (inner.audioMessage ? '🎤 Message vocal' : '') ||
+          (inner.documentMessage ? `📎 ${inner.documentMessage.fileName || 'Document'}` : '') ||
+          (inner.stickerMessage ? 'Autocollant' : '') ||
+          (inner.locationMessage ? '📍 Position' : '') ||
+          (inner.contactMessage ? '👤 Contact' : '');
+        if (!text) continue; // votes, réactions, messages techniques…
+        const ctx =
+          inner.extendedTextMessage?.contextInfo ||
+          inner.imageMessage?.contextInfo ||
+          inner.videoMessage?.contextInfo ||
+          inner.audioMessage?.contextInfo ||
+          inner.documentMessage?.contextInfo;
+        const replyTo = ctx?.stanzaId ? sentIds.get(ctx.stanzaId) : undefined;
+        const isGroup = isJidGroup(chat);
+        // Dans un groupe, on ne garde que les réponses (citations) à nos messages.
+        if (isGroup && !replyTo) continue;
+        let chatName = '';
+        if (isGroup) {
+          try {
+            chatName = (await sock.groupMetadata(chat)).subject || '';
+          } catch {
+            // ignore
+          }
+        }
+        postToSite('/api/incoming', {
+          wa_id: m.key.id,
+          from: await toSiteAddress(m.key.participant || chat),
+          push_name: m.pushName || '',
+          chat: isGroup ? chat : await toSiteAddress(chat),
+          chat_name: chatName,
+          text,
+          reply_to: replyTo || null,
+          at: new Date(Number(m.messageTimestamp || Date.now() / 1000) * 1000).toISOString(),
+        });
+      } catch (err) {
+        console.error('[bot] message reçu illisible:', err.message || err);
+      }
     }
   });
 }
+
+const EVENT_LABELS = { GOING: "J'y vais", NOT_GOING: "Je n'y vais pas", MAYBE: 'Peut-être' };
 
 start().catch((err) => {
   console.error('Erreur WhatsApp:', err);
@@ -283,9 +366,48 @@ async function fetchAttachment(url, fallbackFilename) {
 const truthy = (v) => v === true || v === 1 || ['TRUE', 'true', '1', 'on'].includes(v);
 const badRequest = (msg) => Object.assign(new Error(msg), { status: 400 });
 
+/** Participants d'un groupe (jid tel que vu par WhatsApp, souvent un LID). */
+async function groupParticipants(jid) {
+  const meta = await sock.groupMetadata(jid);
+  return (meta.participants || []).map((p) => p.id);
+}
+
+/** Date locale "YYYY-MM-DDTHH:MM" (heure de Paris, TZ du conteneur). */
+function parseLocalDate(v) {
+  if (!v) return undefined;
+  const d = new Date(String(v));
+  return Number.isNaN(d.getTime()) ? undefined : d;
+}
+
 async function doSend(body) {
   const jid = toJid(body.to);
   const { message, attachment_url, attachment_filename, type, poll_options, poll_multi } = body;
+
+  // Mentions : « tout le monde » (groupe) ou liste explicite (relances).
+  // Mentions invisibles : chacun reçoit une notification, sans @… dans le texte.
+  let mentions;
+  if (isJidGroup(jid) && truthy(body.mention_all)) {
+    mentions = await groupParticipants(jid);
+  } else if (Array.isArray(body.mentions) && body.mentions.length) {
+    mentions = body.mentions.map((m) => toJid(m));
+  }
+  const withMentions = (content) => (mentions ? { ...content, mentions } : content);
+
+  if (type === 'event') {
+    const startDate = parseLocalDate(body.event_start);
+    if (!message || !startDate) throw badRequest('Événement invalide (titre + date de début)');
+    const endDate = parseLocalDate(body.event_end);
+    return sock.sendMessage(jid, {
+      event: {
+        name: message,
+        ...(body.event_description ? { description: String(body.event_description) } : {}),
+        startDate,
+        ...(endDate ? { endDate } : {}),
+        ...(body.event_location ? { location: { name: String(body.event_location) } } : {}),
+        extraGuestsAllowed: false,
+      },
+    });
+  }
 
   if (type === 'poll') {
     const values = (Array.isArray(poll_options) ? poll_options : String(poll_options || '').split('|'))
@@ -302,18 +424,18 @@ async function doSend(body) {
     const { buffer, mimetype, fileName } = await fetchAttachment(attachment_url, attachment_filename);
     const caption = message || undefined;
     if (mimetype.startsWith('image/') && !/heic|heif/.test(mimetype)) {
-      return sock.sendMessage(jid, { image: buffer, mimetype, caption });
+      return sock.sendMessage(jid, withMentions({ image: buffer, mimetype, caption }));
     }
     if (mimetype.startsWith('video/')) {
-      return sock.sendMessage(jid, { video: buffer, mimetype, caption });
+      return sock.sendMessage(jid, withMentions({ video: buffer, mimetype, caption }));
     }
     if (mimetype.startsWith('audio/')) {
       // Note vocale si OGG/Opus, sinon fichier audio classique.
       const r = await sock.sendMessage(jid, { audio: buffer, mimetype, ptt: /ogg|opus/.test(mimetype) });
-      if (caption) await sock.sendMessage(jid, { text: caption });
+      if (caption) await sock.sendMessage(jid, withMentions({ text: caption }));
       return r;
     }
-    return sock.sendMessage(jid, { document: buffer, mimetype, fileName, caption });
+    return sock.sendMessage(jid, withMentions({ document: buffer, mimetype, fileName, caption }));
   }
 
   if (!message) throw badRequest('Ni "message" ni "attachment_url" fourni');
@@ -326,7 +448,7 @@ async function doSend(body) {
       // non bloquant
     }
   }
-  return sock.sendMessage(jid, { text: message });
+  return sock.sendMessage(jid, withMentions({ text: message }));
 }
 
 // ─────────────────────────── Routes ─────────────────────────────────────────
@@ -399,6 +521,25 @@ app.get('/groups', requireKey, async (_req, res) => {
         .map((g) => ({ id: g.id, name: g.subject || g.id, participants: g.participants?.length ?? null }))
         .sort((a, b) => a.name.localeCompare(b.name, 'fr'))
     );
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message || String(err) });
+  }
+});
+
+// Participants d'un groupe → { jid, address } (address = "<numéro>@c.us" si connu).
+app.get('/groups/:jid/participants', requireKey, async (req, res) => {
+  if (!isReady()) return res.status(503).json({ ok: false, error: 'WhatsApp non prêt' });
+  try {
+    const ids = await groupParticipants(req.params.jid);
+    const me = jidNormalizedUser(sock.user?.id || '');
+    const meLid = jidNormalizedUser(sock.user?.lid || '');
+    const out = [];
+    for (const id of ids) {
+      const n = jidNormalizedUser(id);
+      if (n === me || n === meLid) continue; // pas le bot lui-même
+      out.push({ jid: id, address: await toSiteAddress(id) });
+    }
+    res.json(out);
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message || String(err) });
   }

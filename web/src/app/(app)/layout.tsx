@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/sidebar"
 import { Separator } from "@/components/ui/separator"
 import { BUILD_TIME, displayVersion } from "@/lib/version"
+import { isSqliteStorage, storeCountUnreadIncoming } from "@/lib/store"
 
 export default async function AppLayout({
   children,
@@ -22,7 +23,11 @@ export default async function AppLayout({
 
   return (
     <SidebarProvider>
-      <AppSidebar username={session.username} role={session.role} />
+      <AppSidebar
+        username={session.username}
+        role={session.role}
+        unreadReplies={isSqliteStorage() ? storeCountUnreadIncoming() : 0}
+      />
       <SidebarInset>
         <BotStatusBanner />
         <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b bg-background/80 backdrop-blur px-4">

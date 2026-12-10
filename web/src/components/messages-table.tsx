@@ -23,6 +23,7 @@ import {
   Search,
   Trash2,
   Ban,
+  CalendarCheck,
   X,
 } from "lucide-react"
 import { toast } from "sonner"
@@ -117,6 +118,15 @@ function duplicateHref(m: ScheduledMessage): string {
   if (m.destinataire) params.set("destinataire", m.destinataire)
   if (m.heure_envoi) params.set("heure", m.heure_envoi)
   return `/messages/new?${params.toString()}`
+}
+
+const EVENT_OPTIONS = ["J'y vais", "Je n'y vais pas", "Peut-être"]
+
+function eventTitle(m: ScheduledMessage): string {
+  if (!m.event_start) return "Événement"
+  const [d, t] = m.event_start.split("T")
+  const [y, mo, da] = d.split("-")
+  return `Événement le ${da}/${mo}/${y} à ${t}${m.event_location ? ` · ${m.event_location}` : ""}`
 }
 
 export function MessagesTable({
@@ -633,6 +643,7 @@ export function MessagesTable({
                     isAdminOrAbove(currentUser.role) ||
                     m.cree_par === currentUser.username
                   const isPoll = m.type === "poll"
+                  const isEvent = m.type === "event"
                   const canEdit = canManage && !m.envoye
                   const isChecked = selected.has(m.id)
                   return (
@@ -687,9 +698,19 @@ export function MessagesTable({
                               Test
                             </Badge>
                           ) : null}
-                          {isPoll && m.envoye ? (
+                          {isEvent ? (
+                            <Badge
+                              variant="outline"
+                              className="gap-1 shrink-0 text-sky-700 dark:text-sky-300 border-sky-300 dark:border-sky-800"
+                              title={eventTitle(m)}
+                            >
+                              <CalendarCheck className="size-3" />
+                              Événement
+                            </Badge>
+                          ) : null}
+                          {(isPoll || isEvent) && m.envoye ? (
                             <PollResultsButton
-                              options={m.poll_options ?? []}
+                              options={isEvent ? EVENT_OPTIONS : m.poll_options ?? []}
                               votes={pollVotes[m.id] ?? []}
                               nameByDigits={nameByDigits}
                             />
@@ -729,7 +750,7 @@ export function MessagesTable({
                               paused={Boolean(m.pause)}
                             />
                           )}
-                          {!isPoll && (
+                          {!isPoll && !isEvent && (
                             <>
                               <SaveTemplateButton
                                 message={m.message}
@@ -742,7 +763,7 @@ export function MessagesTable({
                           {canManage && m.envoye && (
                             <SentMessageActions message={m} />
                           )}
-                          {canEdit && (
+                          {canEdit && !isEvent && (
                             <EditMessageDialog
                               message={m}
                               recipients={recipients}
@@ -776,6 +797,7 @@ export function MessagesTable({
                 isAdminOrAbove(currentUser.role) ||
                 m.cree_par === currentUser.username
               const isPoll = m.type === "poll"
+              const isEvent = m.type === "event"
               const canEdit = canManage && !m.envoye
               const isChecked = selected.has(m.id)
               return (
@@ -839,9 +861,18 @@ export function MessagesTable({
                         Test
                       </Badge>
                     ) : null}
-                    {isPoll && m.envoye ? (
+                    {isEvent ? (
+                      <Badge
+                        variant="outline"
+                        className="mb-1 mr-1 gap-1 text-sky-700 dark:text-sky-300 border-sky-300 dark:border-sky-800"
+                      >
+                        <CalendarCheck className="size-3" />
+                        {eventTitle(m)}
+                      </Badge>
+                    ) : null}
+                    {(isPoll || isEvent) && m.envoye ? (
                       <PollResultsButton
-                        options={m.poll_options ?? []}
+                        options={isEvent ? EVENT_OPTIONS : m.poll_options ?? []}
                         votes={pollVotes[m.id] ?? []}
                         nameByDigits={nameByDigits}
                       />
@@ -888,7 +919,7 @@ export function MessagesTable({
                           paused={Boolean(m.pause)}
                         />
                       )}
-                      {!isPoll && (
+                      {!isPoll && !isEvent && (
                         <>
                           <SaveTemplateButton
                             message={m.message}
@@ -901,7 +932,7 @@ export function MessagesTable({
                       {canManage && m.envoye && (
                         <SentMessageActions message={m} />
                       )}
-                      {canEdit && (
+                      {canEdit && !isEvent && (
                         <EditMessageDialog
                           message={m}
                           recipients={recipients}

@@ -19,6 +19,7 @@ export type SseEvent =
   | { type: "ack"; id: string; ack: number }
   | { type: "poll_vote"; id: string }
   | { type: "bot"; status: "connected" | "disconnected" }
+  | { type: "incoming"; from: string }
   | { type: "ping"; t: number }
 
 export function subscribe(cb: Listener): () => void {

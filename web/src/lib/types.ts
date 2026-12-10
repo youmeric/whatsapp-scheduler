@@ -42,7 +42,7 @@ export type ScheduledMessage = {
    * Nécessite les colonnes `type`, `poll_options`, `poll_multi` dans le Sheet
    * et le support dans le bot (client.sendPollMessage).
    */
-  type?: "text" | "poll"
+  type?: "text" | "poll" | "event"
   poll_options?: string[]
   poll_multi?: boolean
   /** Date/heure réelle d'envoi "YYYY-MM-DD HH:MM:SS" (mode STORAGE=sqlite). */
@@ -53,6 +53,16 @@ export type ScheduledMessage = {
   modifie?: boolean
   /** Envoi de test (« M'envoyer un test ») — historique uniquement. */
   test?: boolean
+  /** Événement WhatsApp (type "event") : `message` = titre. Dates "YYYY-MM-DDTHH:MM". */
+  event_start?: string
+  event_end?: string
+  event_location?: string
+  event_description?: string
+  /** Groupe : notifier tous les membres (mention invisible). */
+  mention_all?: boolean
+  /** Sondage / événement : relancer les non-répondants N heures après l'envoi. */
+  relance_heures?: number
+  relance_faite?: boolean
 }
 
 export type Recipient = {
@@ -101,3 +111,16 @@ export type AuditLog = {
 }
 
 // SessionUser type is defined in lib/auth.ts (with role).
+
+/** Message reçu par le bot (réponse citée ou message privé). */
+export type IncomingMessage = {
+  id: number
+  from_addr: string
+  push_name: string
+  chat: string
+  chat_name: string
+  text: string
+  reply_to: string | null
+  received_at: string
+  lu: boolean
+}

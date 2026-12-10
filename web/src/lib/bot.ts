@@ -132,9 +132,16 @@ export async function botSendNow(payload: {
   message?: string
   attachment_url?: string
   attachment_filename?: string
-  type?: "text" | "poll"
+  type?: "text" | "poll" | "event"
   poll_options?: string[]
   poll_multi?: boolean
+  event_start?: string
+  event_end?: string
+  event_location?: string
+  event_description?: string
+  mention_all?: boolean
+  /** Adresses à mentionner (notification), ex. relance des non-répondants. */
+  mentions?: string[]
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
     const res = await botFetch("/send", {
@@ -218,4 +225,20 @@ export function botDeleteSent(id: string) {
 /** Modifie le texte d'un message déjà envoyé (notre id). */
 export function botEditSent(id: string, message: string) {
   return botPost("/edit", { id, message })
+}
+
+/** Membres d'un groupe WhatsApp (sans le bot) : jid à mentionner + adresse "<n>@c.us". */
+export async function getGroupParticipants(
+  groupId: string
+): Promise<{ jid: string; address: string }[] | null> {
+  try {
+    const res = await botFetch(`/groups/${encodeURIComponent(groupId)}/participants`, {
+      timeoutMs: 15_000,
+    })
+    if (!res.ok) return null
+    const data = (await res.json()) as unknown
+    return Array.isArray(data) ? (data as { jid: string; address: string }[]) : null
+  } catch {
+    return null
+  }
 }

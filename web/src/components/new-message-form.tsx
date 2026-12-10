@@ -7,6 +7,7 @@ import {
   ChevronDownIcon,
   FileText,
   ListChecks,
+  CalendarCheck,
   MessageSquare,
   Paperclip,
   Plus,
@@ -111,7 +112,9 @@ export function NewMessageForm({
     initialDestinataires ?? []
   )
   const [message, setMessage] = useState<string>(initialMessage ?? "")
-  const [type, setType] = useState<"text" | "poll">("text")
+  const [type, setType] = useState<"text" | "poll" | "event">("text")
+  const [eventStart, setEventStart] = useState<string>("")
+  const [mentionAll, setMentionAll] = useState<boolean>(false)
   const [pollOptions, setPollOptions] = useState<string[]>(["", ""])
   const [pollMulti, setPollMulti] = useState<boolean>(false)
   const [recur, setRecur] = useState<RecurOption>("none")
@@ -141,7 +144,8 @@ export function NewMessageForm({
     destinataires.length > 0 &&
     message.trim().length > 0 &&
     charsLeft >= 0 &&
-    (type !== "poll" || validPollOptions.length >= 2)
+    (type !== "poll" || validPollOptions.length >= 2) &&
+    (type !== "event" || eventStart.length > 0)
 
   function setOption(i: number, val: string) {
     setPollOptions((prev) => prev.map((o, idx) => (idx === i ? val : o)))
@@ -270,8 +274,8 @@ export function NewMessageForm({
             value={attachment?.filename ?? ""}
           />
 
-          {/* Type de message : message texte ou sondage */}
-          <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
+          {/* Type de message : message texte, sondage ou événement */}
+          <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">
             <Button
               type="button"
               variant={type === "text" ? "default" : "ghost"}
@@ -291,6 +295,16 @@ export function NewMessageForm({
             >
               <ListChecks className="size-4" />
               Sondage
+            </Button>
+            <Button
+              type="button"
+              variant={type === "event" ? "default" : "ghost"}
+              size="sm"
+              onClick={() => setType("event")}
+              className="gap-1.5"
+            >
+              <CalendarCheck className="size-4" />
+              Événement
             </Button>
           </div>
 
@@ -366,9 +380,8 @@ export function NewMessageForm({
             </div>
           </div>
           <p className="text-xs text-muted-foreground -mt-3">
-            Envoi automatique ce jour-là à l&apos;heure choisie (n&apos;importe
-            quelle minute). Le robot passe toutes les 15 minutes : le message
-            part au plus tard 15 min après l&apos;heure indiquée.
+            Envoi automatique ce jour-là à l&apos;heure choisie, à la minute
+            près.
           </p>
 
           <div className="space-y-2">
@@ -390,7 +403,11 @@ export function NewMessageForm({
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <Label htmlFor="message">
-                {type === "poll" ? "Question du sondage" : "Message"}
+                {type === "poll"
+                  ? "Question du sondage"
+                  : type === "event"
+                    ? "Titre de l'événement"
+                    : "Message"}
               </Label>
               <span
                 className={cn(
@@ -420,10 +437,56 @@ export function NewMessageForm({
                 name="message"
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
-                rows={3}
-                placeholder="Ta question… (ex. Dispo pour la réunion ?)"
+                rows={type === "event" ? 2 : 3}
+                placeholder={
+                  type === "event"
+                    ? "Ex. Manœuvre incendie"
+                    : "Ta question… (ex. Dispo pour la réunion ?)"
+                }
                 required
               />
+            )}
+            {type === "event" && (
+              <div className="grid gap-3 rounded-lg border border-dashed p-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="event_start">Début de l&apos;événement</Label>
+                  <Input
+                    id="event_start"
+                    name="event_start"
+                    type="datetime-local"
+                    value={eventStart}
+                    onChange={(e) => setEventStart(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="event_end">Fin (optionnel)</Label>
+                  <Input id="event_end" name="event_end" type="datetime-local" />
+                </div>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="event_location">Lieu (optionnel)</Label>
+                  <Input
+                    id="event_location"
+                    name="event_location"
+                    placeholder="Ex. Caserne, salle de formation"
+                    maxLength={200}
+                  />
+                </div>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="event_description">Description (optionnel)</Label>
+                  <Textarea
+                    id="event_description"
+                    name="event_description"
+                    rows={3}
+                    maxLength={1000}
+                    placeholder="Tenue, matériel à prévoir…"
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground sm:col-span-2">
+                  Les destinataires répondent « J&apos;y vais », « Je n&apos;y vais pas » ou
+                  « Peut-être » ; les réponses s&apos;affichent dans la liste des messages.
+                </p>
+              </div>
             )}
             {type === "text" ? (
               <p className="text-xs text-muted-foreground">
@@ -511,6 +574,53 @@ export function NewMessageForm({
           )}
 
           {/* Recurrence */}
+          {(destinataires.some((d) => d.endsWith("@g.us")) || type !== "text") && (
+            <div className="flex flex-col gap-3 rounded-lg border border-dashed p-3">
+              {destinataires.some((d) => d.endsWith("@g.us")) && (
+                <label className="flex items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    name="mention_all"
+                    checked={mentionAll}
+                    onChange={(e) => setMentionAll(e.target.checked)}
+                    className="mt-0.5 size-4 accent-primary"
+                  />
+                  <span>
+                    <b>Notifier tout le monde</b> dans les groupes WhatsApp
+                    <span className="block text-xs text-muted-foreground">
+                      Mention invisible de tous les membres : chacun reçoit une
+                      notification, même s&apos;il a mis le groupe en sourdine.
+                    </span>
+                  </span>
+                </label>
+              )}
+              {type !== "text" && (
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <Label htmlFor="relance_heures" className="font-normal">
+                    Relancer ceux qui n&apos;ont pas répondu
+                  </Label>
+                  <select
+                    id="relance_heures"
+                    name="relance_heures"
+                    defaultValue=""
+                    className="h-9 rounded-md border bg-background px-2 text-sm"
+                  >
+                    <option value="">Non</option>
+                    <option value="2">2 h après l&apos;envoi</option>
+                    <option value="6">6 h après</option>
+                    <option value="12">12 h après</option>
+                    <option value="24">24 h après</option>
+                    <option value="48">48 h après</option>
+                  </select>
+                  <span className="basis-full text-xs text-muted-foreground">
+                    Dans un groupe : un rappel qui notifie seulement les non-répondants.
+                    Pour un contact : un petit rappel en privé.
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="space-y-2 rounded-lg border border-dashed p-3">
             <Label className="flex items-center gap-1.5">
               <Repeat className="size-3.5 text-muted-foreground" />
@@ -612,6 +722,10 @@ export function NewMessageForm({
           >
             {isPending
               ? "Enregistrement…"
+              : type === "event"
+                ? totalMessages <= 1
+                  ? "Programmer l'événement"
+                  : `Programmer ${totalMessages} événements`
               : type === "poll"
                 ? totalMessages <= 1
                   ? "Programmer le sondage"

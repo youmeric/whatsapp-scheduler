@@ -44,6 +44,14 @@ TOKENS_DIR=./tokens BOT_API_KEY=… SITE_URL=… SITE_API_KEY=… pm2 start inde
 | POST    | `/logout` | `X-API-Key` | délie l'appareil (nouveau QR) |
 | POST    | `/delete` | `X-API-Key` | `{ id }` → supprime pour tout le monde un message envoyé |
 | POST    | `/edit`   | `X-API-Key` | `{ id, message }` → modifie un message texte envoyé |
+| GET     | `/groups/:jid/participants` | `X-API-Key` | membres d'un groupe (relances) |
+
+`/send` accepte aussi `type: "event"` (+ `event_start`, `event_end`,
+`event_location`, `event_description`), `mention_all` (groupe : notifie tous
+les membres) et `mentions` (liste d'adresses à notifier).
+
+Le bot relaie au site les messages reçus (`POST /api/incoming`) : messages
+privés et réponses citant un de ses messages dans un groupe.
 
 `/send` attend le même JSON qu'avant (`to`, `message`, `attachment_url`,
 `attachment_filename`, `id`, `type`, `poll_options`, `poll_multi`). `to` peut

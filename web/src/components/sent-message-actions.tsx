@@ -44,7 +44,7 @@ export function SentMessageActions({ message }: { message: ScheduledMessage }) {
   if (!message.envoye || message.supprime || age === null) return null
   const canRevoke = age <= REVOKE_WINDOW_MS
   const canEdit =
-    age <= EDIT_WINDOW_MS && message.type !== "poll" && !message.attachment_url
+    age <= EDIT_WINDOW_MS && (message.type ?? "text") === "text" && !message.attachment_url
   if (!canRevoke && !canEdit) return null
 
   return (
