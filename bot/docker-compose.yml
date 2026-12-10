@@ -1,8 +1,12 @@
 # docker-compose.yml — bot WhatsApp (wppconnect)
 #
-#   cd bot && cp .env.example .env   # puis remplir
+# Le bot n'est PAS publié sur Internet : le site et n8n le joignent par le
+# réseau Docker partagé « whatsapp », à l'adresse http://whatsapp-bot:3000.
+#
+#   docker network create whatsapp     # une seule fois sur le serveur
+#   cp .env.example .env               # puis remplir
 #   docker compose up -d --build
-#   docker compose logs -f           # QR en ASCII si besoin (ou page « WhatsApp » du site)
+#   docker compose logs -f             # QR en ASCII si besoin (ou page « WhatsApp » du site)
 
 services:
   bot:
@@ -11,10 +15,17 @@ services:
     restart: unless-stopped
     env_file:
       - ./.env
-    # Joignable par n8n et le site sur le réseau local. Ne PAS ouvrir ce port
-    # sur Internet (box / reverse proxy) : il permet d'envoyer des messages.
+    # Accessible uniquement depuis le serveur lui-même (debug : curl localhost:3000/health).
+    # Ne JAMAIS mettre "3000:3000" sur un serveur avec IP publique : n'importe
+    # qui pourrait envoyer des messages avec ton numéro.
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     volumes:
       - ./tokens:/app/tokens   # session WhatsApp → pas de re-scan au redémarrage
     shm_size: "1gb"            # Chromium manque de /dev/shm sinon
+    networks:
+      - whatsapp
+
+networks:
+  whatsapp:
+    external: true
