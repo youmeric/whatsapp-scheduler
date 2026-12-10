@@ -18,6 +18,7 @@ import {
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
+import { TimeInput } from "@/components/time-input"
 import { Calendar } from "@/components/ui/calendar"
 import { Card, CardContent, CardFooter } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -73,11 +74,6 @@ function startOfToday(): Date {
   return d
 }
 
-// Hours from 06:00 to 22:00 (every full hour) — covers reasonable send windows.
-const HOURS: string[] = Array.from({ length: 17 }, (_, i) => {
-  const h = i + 6
-  return `${String(h).padStart(2, "0")}:00`
-})
 
 type RecurOption = "none" | "weekly" | "monthly"
 
@@ -365,26 +361,14 @@ export function NewMessageForm({
             </div>
 
             <div className="space-y-2">
-              <Label>Heure</Label>
-              <Select value={heure} onValueChange={(v) => setHeure(v ?? "10:00")}>
-                <SelectTrigger className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {HOURS.map((h) => (
-                    <SelectItem key={h} value={h}>
-                      {h}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Label htmlFor="heure_envoi_input">Heure</Label>
+              <TimeInput id="heure_envoi_input" value={heure} onChange={setHeure} />
             </div>
           </div>
           <p className="text-xs text-muted-foreground -mt-3">
-            Envoi automatique ce jour-là à l&apos;heure choisie. Par défaut 10h
-            (l&apos;heure n&apos;est prise en compte que si la colonne{" "}
-            <code className="font-mono">heure_envoi</code> existe dans le
-            Google Sheet et que le workflow n8n la lit).
+            Envoi automatique ce jour-là à l&apos;heure choisie (n&apos;importe
+            quelle minute). Le robot passe toutes les 15 minutes : le message
+            part au plus tard 15 min après l&apos;heure indiquée.
           </p>
 
           <div className="space-y-2">

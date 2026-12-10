@@ -12,6 +12,7 @@ import {
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
+import { TimeInput } from "@/components/time-input"
 import { Calendar } from "@/components/ui/calendar"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
@@ -37,7 +38,6 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
-  SelectValue,
 } from "@/components/ui/select"
 import { MessageEditor } from "@/components/message-editor"
 import {
@@ -82,10 +82,6 @@ function startOfToday(): Date {
   return d
 }
 
-const HOURS: string[] = Array.from({ length: 17 }, (_, i) => {
-  const h = i + 6
-  return `${String(h).padStart(2, "0")}:00`
-})
 
 export function EditMessageDialog({
   message,
@@ -294,22 +290,8 @@ export function EditMessageDialog({
               </div>
 
               <div className="space-y-2">
-                <Label>Heure</Label>
-                <Select
-                  value={heure}
-                  onValueChange={(v) => setHeure(v ?? "10:00")}
-                >
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {HOURS.map((h) => (
-                      <SelectItem key={h} value={h}>
-                        {h}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Label htmlFor="edit_heure_input">Heure</Label>
+                <TimeInput id="edit_heure_input" value={heure} onChange={setHeure} />
               </div>
             </div>
 
