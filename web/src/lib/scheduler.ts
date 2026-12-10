@@ -188,7 +188,7 @@ async function alertFailure(dest: string, date: string, error: string): Promise<
 /**
  * Si le conteneur du bot est arrêté / planté, il ne peut pas prévenir lui-même
  * (pas de /api/bot-event) : le site vérifie son /health à chaque passage et
- * envoie une notification push après ~1 min 30 d'indisponibilité, puis au retour.
+ * envoie une notification push après ~3 min d'indisponibilité, puis au retour.
  */
 declare global {
   var __botWatch: { fails: number; alerted: boolean } | undefined
@@ -228,9 +228,11 @@ async function watchBot(): Promise<void> {
     return
   }
   w.fails++
-  if (w.fails >= 3 && !w.alerted) {
+  // 6 échecs d'affilée (≈ 3 min, un passage toutes les 30 s) : on ignore les
+  // redémarrages rapides du conteneur.
+  if (w.fails >= 6 && !w.alerted) {
     w.alerted = true
-    console.error("[scheduler] bot injoignable depuis ~1 min 30")
+    console.error("[scheduler] bot injoignable depuis ~3 min")
     await sendPush({
       title: "⚠️ Bot WhatsApp injoignable",
       body: "Le conteneur du bot ne répond plus : aucun message ne peut partir. Vérifie-le sur le serveur.",
