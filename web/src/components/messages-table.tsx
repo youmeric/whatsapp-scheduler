@@ -46,7 +46,8 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import type { Recipient, ScheduledMessage } from "@/lib/types"
-import { buildRecipientNameByDigits, digitsOnly } from "@/lib/phone"
+import { buildRecipientNameByDigits, digitsOnly, isGroupAddress } from "@/lib/phone"
+import { PollResultsButton, type PollVoteView } from "@/components/poll-results"
 import { cn } from "@/lib/utils"
 import {
   bulkDeleteMessagesAction,
@@ -127,11 +128,13 @@ export function MessagesTable({
   messages,
   recipients,
   acks = {},
+  pollVotes = {},
   currentUser,
 }: {
   messages: ScheduledMessage[]
   recipients: Recipient[]
   acks?: Record<string, number>
+  pollVotes?: Record<string, PollVoteView[]>
   currentUser: CurrentUser
 }) {
   const router = useRouter()
@@ -627,7 +630,7 @@ export function MessagesTable({
                           <div className="flex flex-col">
                             <span>{matchedName}</span>
                             <span className="text-xs text-muted-foreground font-mono">
-                              {digitsOnly(m.destinataire)}
+                              {isGroupAddress(m.destinataire) ? "Groupe WhatsApp" : digitsOnly(m.destinataire)}
                             </span>
                           </div>
                         ) : (
@@ -647,6 +650,13 @@ export function MessagesTable({
                               <ListChecks className="size-3" />
                               Sondage
                             </Badge>
+                          ) : null}
+                          {isPoll && m.envoye ? (
+                            <PollResultsButton
+                              options={m.poll_options ?? []}
+                              votes={pollVotes[m.id] ?? []}
+                              nameByDigits={nameByDigits}
+                            />
                           ) : null}
                           {m.attachment_url ? (
                             <a
@@ -766,7 +776,7 @@ export function MessagesTable({
                       <>
                         <div className="text-sm font-medium">{matchedName}</div>
                         <div className="text-xs text-muted-foreground font-mono">
-                          {digitsOnly(m.destinataire)}
+                          {isGroupAddress(m.destinataire) ? "Groupe WhatsApp" : digitsOnly(m.destinataire)}
                         </div>
                       </>
                     ) : (
@@ -784,6 +794,13 @@ export function MessagesTable({
                         <ListChecks className="size-3" />
                         Sondage · {m.poll_options?.length ?? 0} choix
                       </Badge>
+                    ) : null}
+                    {isPoll && m.envoye ? (
+                      <PollResultsButton
+                        options={m.poll_options ?? []}
+                        votes={pollVotes[m.id] ?? []}
+                        nameByDigits={nameByDigits}
+                      />
                     ) : null}
                     <div className="line-clamp-3">{m.message}</div>
                   </div>

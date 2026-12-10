@@ -349,3 +349,14 @@ export async function postMessage(
     }
   }
 }
+
+/**
+ * Contacts du carnet + groupes WhatsApp (via le bot, « 👥 Nom » / "<id>@g.us").
+ * À utiliser pour les sélecteurs et les libellés ; jamais pour la page
+ * Destinataires (les groupes WhatsApp ne sont pas dans le Sheet).
+ */
+export async function getRecipientsWithWaGroups(): Promise<Recipient[]> {
+  const { getWaGroups, waGroupsAsRecipients } = await import("./bot")
+  const [recipients, groups] = await Promise.all([getRecipients(), getWaGroups()])
+  return [...recipients, ...waGroupsAsRecipients(groups)]
+}

@@ -19,6 +19,10 @@ export function proxy(request: NextRequest) {
     // not the browser).
     pathname.startsWith("/api/notify") ||
     pathname.startsWith("/api/ack") ||
+    pathname.startsWith("/api/poll-vote") ||
+    pathname.startsWith("/api/bot-event") ||
+    // /api/mcp/<token> : connecteur Claude, protégé par le jeton dans l'URL.
+    pathname.startsWith("/api/mcp/") ||
     // /api/files accepts cookie OR X-API-Key — auth is enforced inside the
     // route handler so n8n/the bot can fetch attachments.
     pathname.startsWith("/api/files") ||

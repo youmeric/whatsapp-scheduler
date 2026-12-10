@@ -292,3 +292,28 @@ docker compose logs -f web --tail 200
 | `.gitignore` | **Critique** : empêche `.env.production`, `data/`, `tokens/` d'être commit |
 
 ⚠️ Avant chaque push : `git status` et vérifie qu'aucun fichier sensible n'est listé.
+
+## 9. Nouveautés (déc. 2026) — à configurer une fois
+
+Tout est facultatif et rétro-compatible : sans ces variables, le site marche
+comme avant.
+
+1. **Bot** : le script est maintenant dans `bot/` (Dockerfile + compose). Voir
+   [`bot/README.md`](./bot/README.md). Variables : `BOT_API_KEY`, `SITE_URL`,
+   `SITE_API_KEY` (= `N8N_API_KEY` du site).
+2. **Site** (`.env.production`) :
+   - `BOT_URL=http://<ip-du-bot>:3000` + `BOT_API_KEY` → page WhatsApp (QR),
+     groupes WhatsApp, bouton « M'envoyer un test ».
+   - `MCP_TOKEN=<secret ≥ 24 car.>` → connecteur Claude.
+   - `ALERT_WEBHOOK_URL=` → e-mail quand le bot se déconnecte (workflow n8n
+     « Alerte – Bot WhatsApp déconnecté »).
+   - `BACKUP_KEEP_DAYS=30` → sauvegardes dans `data/backups/`.
+3. **Connecteur Claude** : sur claude.ai → Paramètres → Connecteurs → Ajouter
+   un connecteur personnalisé → URL `https://<site>/api/mcp/<MCP_TOKEN>`.
+   Garde cette URL secrète (elle donne accès à la programmation des messages).
+4. **Notifications push** : Mon profil → Notifications → « Activer sur cet
+   appareil ». Sur iPhone, ajouter d'abord le site à l'écran d'accueil.
+5. **Groupes WhatsApp** : le workflow n8n d'envoi doit transmettre la colonne
+   `destinataire` telle quelle au bot (`to`). S'il reconstruit l'adresse à
+   partir des chiffres + `@c.us`, les envois vers un groupe (`…@g.us`)
+   échoueront.

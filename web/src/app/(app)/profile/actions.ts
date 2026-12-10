@@ -2,7 +2,14 @@
 
 import { getSession } from "@/lib/auth"
 import { logAudit } from "@/lib/audit"
-import { updateOwnPassword } from "@/lib/db"
+import {
+  deletePushSubscription,
+  savePushSubscription,
+  setUserPhone,
+  updateOwnPassword,
+} from "@/lib/db"
+import { normalizePhone } from "@/lib/phone"
+import { getVapidPublicKey, sendPush } from "@/lib/push"
 
 export type ChangePasswordState = {
   ok?: boolean
@@ -42,4 +49,70 @@ export async function changePasswordAction(
     target: String(session.id),
   })
   return { ok: true }
+}
+
+// ---------- Numéro WhatsApp perso (pour « M'envoyer un test ») ----------
+
+export type PhoneState = { ok?: boolean; error?: string } | null
+
+export async function setPhoneAction(
+  _prev: PhoneState,
+  formData: FormData
+): Promise<PhoneState> {
+  const session = await getSession()
+  if (!session) return { error: "Session expirée." }
+  const raw = String(formData.get("phone") ?? "").trim()
+  if (!raw) {
+    setUserPhone(session.username, null)
+    return { ok: true }
+  }
+  const digits = normalizePhone(raw)
+  if (!digits) return { error: "Numéro invalide." }
+  setUserPhone(session.username, digits)
+  return { ok: true }
+}
+
+// ---------- Notifications push ----------
+
+export async function getVapidKeyAction(): Promise<string> {
+  const session = await getSession()
+  if (!session) return ""
+  return getVapidPublicKey()
+}
+
+export async function subscribePushAction(
+  subscriptionJson: string
+): Promise<{ ok?: boolean; error?: string }> {
+  const session = await getSession()
+  if (!session) return { error: "Session expirée." }
+  try {
+    const sub = JSON.parse(subscriptionJson) as { endpoint?: unknown }
+    if (typeof sub.endpoint !== "string" || !sub.endpoint.startsWith("https://")) {
+      return { error: "Abonnement invalide." }
+    }
+    savePushSubscription(session.username, sub.endpoint, subscriptionJson)
+    return { ok: true }
+  } catch {
+    return { error: "Abonnement invalide." }
+  }
+}
+
+export async function unsubscribePushAction(endpoint: string): Promise<void> {
+  const session = await getSession()
+  if (!session) return
+  deletePushSubscription(endpoint)
+}
+
+export async function testPushAction(): Promise<{ sent: number }> {
+  const session = await getSession()
+  if (!session) return { sent: 0 }
+  const sent = await sendPush(
+    {
+      title: "🔔 Notifications actives",
+      body: "Tu seras prévenu si le bot WhatsApp se déconnecte.",
+      url: "/messages",
+    },
+    { username: session.username }
+  )
+  return { sent }
 }

@@ -21,6 +21,9 @@ export type AuditAction =
   | "update_user"
   | "delete_user"
   | "change_password"
+  | "bot_event"
+  | "test_message"
+  | "import_messages"
 
 export function logAudit(entry: {
   username: string

@@ -1,0 +1,15 @@
+"use client"
+
+import { useEffect } from "react"
+
+/** Enregistre le service worker (installation PWA + notifications push). */
+export function ServiceWorkerRegister() {
+  useEffect(() => {
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker
+        .register("/sw.js", { scope: "/", updateViaCache: "none" })
+        .catch(() => {})
+    }
+  }, [])
+  return null
+}

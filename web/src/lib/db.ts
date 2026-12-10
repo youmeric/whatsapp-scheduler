@@ -134,6 +134,46 @@ function migrate(db: Database.Database): void {
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
   `)
+
+  // ---------- users.phone (numéro perso pour « M'envoyer un test ») ----------
+  const userCols = (
+    db.prepare("PRAGMA table_info(users)").all() as { name: string }[]
+  ).map((c) => c.name)
+  if (!userCols.includes("phone")) {
+    db.exec("ALTER TABLE users ADD COLUMN phone TEXT")
+  }
+
+  // ---------- poll_votes ----------
+  // Dernier vote de chaque votant pour un sondage envoyé (clé = notre id de
+  // message). `options` = JSON array des choix cochés ([] = vote retiré).
+  // Alimenté par le bot via POST /api/poll-vote (onPollResponse).
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS poll_votes (
+      message_id TEXT NOT NULL,
+      voter TEXT NOT NULL,
+      options TEXT NOT NULL,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (message_id, voter)
+    );
+  `)
+
+  // ---------- push_subscriptions (Web Push) ----------
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS push_subscriptions (
+      endpoint TEXT PRIMARY KEY,
+      username TEXT NOT NULL,
+      subscription TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+  `)
+
+  // ---------- settings (clé/valeur : clés VAPID générées, etc.) ----------
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+  `)
 }
 
 function bootstrap(db: Database.Database): void {
@@ -662,4 +702,121 @@ export function getMessageAcksMap(): Record<string, number> {
   const map: Record<string, number> = {}
   for (const r of rows) map[r.message_id] = r.ack
   return map
+}
+
+// ---------- users.phone ----------
+
+export function getUserPhone(username: string): string | null {
+  const row = getDb()
+    .prepare("SELECT phone FROM users WHERE username = ? COLLATE NOCASE")
+    .get(username) as { phone: string | null } | undefined
+  return row?.phone || null
+}
+
+export function setUserPhone(username: string, phone: string | null): void {
+  getDb()
+    .prepare("UPDATE users SET phone = ? WHERE username = ? COLLATE NOCASE")
+    .run(phone, username)
+}
+
+// ---------- poll_votes ----------
+
+export function setPollVote(
+  messageId: string,
+  voter: string,
+  options: string[]
+): void {
+  getDb()
+    .prepare(
+      `INSERT INTO poll_votes (message_id, voter, options, updated_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(message_id, voter) DO UPDATE SET
+         options = excluded.options,
+         updated_at = excluded.updated_at`
+    )
+    .run(messageId, voter, JSON.stringify(options), nowLocalDateTime())
+}
+
+export type PollVote = { voter: string; options: string[]; updated_at: string }
+
+/** { message_id → votes } — seulement les votes non retirés. */
+export function getPollVotesMap(): Record<string, PollVote[]> {
+  const rows = getDb()
+    .prepare(
+      "SELECT message_id, voter, options, updated_at FROM poll_votes ORDER BY updated_at"
+    )
+    .all() as {
+    message_id: string
+    voter: string
+    options: string
+    updated_at: string
+  }[]
+  const map: Record<string, PollVote[]> = {}
+  for (const r of rows) {
+    let options: string[] = []
+    try {
+      const parsed = JSON.parse(r.options)
+      if (Array.isArray(parsed)) options = parsed.map(String)
+    } catch {
+      // ignore
+    }
+    if (options.length === 0) continue
+    ;(map[r.message_id] ??= []).push({
+      voter: r.voter,
+      options,
+      updated_at: r.updated_at,
+    })
+  }
+  return map
+}
+
+// ---------- push_subscriptions ----------
+
+export function savePushSubscription(
+  username: string,
+  endpoint: string,
+  subscription: string
+): void {
+  getDb()
+    .prepare(
+      `INSERT INTO push_subscriptions (endpoint, username, subscription)
+       VALUES (?, ?, ?)
+       ON CONFLICT(endpoint) DO UPDATE SET
+         username = excluded.username,
+         subscription = excluded.subscription`
+    )
+    .run(endpoint, username, subscription)
+}
+
+export function deletePushSubscription(endpoint: string): void {
+  getDb()
+    .prepare("DELETE FROM push_subscriptions WHERE endpoint = ?")
+    .run(endpoint)
+}
+
+export function listPushSubscriptions(): {
+  endpoint: string
+  username: string
+  subscription: string
+}[] {
+  return getDb()
+    .prepare("SELECT endpoint, username, subscription FROM push_subscriptions")
+    .all() as { endpoint: string; username: string; subscription: string }[]
+}
+
+// ---------- settings ----------
+
+export function getSetting(key: string): string | null {
+  const row = getDb()
+    .prepare("SELECT value FROM settings WHERE key = ?")
+    .get(key) as { value: string } | undefined
+  return row?.value ?? null
+}
+
+export function setSetting(key: string, value: string): void {
+  getDb()
+    .prepare(
+      "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+    )
+    .run(key, value)
 }

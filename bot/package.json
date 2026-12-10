@@ -1,0 +1,17 @@
+{
+  "name": "whatsapp-bot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Bot WhatsApp (wppconnect + Express) piloté en HTTP par n8n et le site",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@wppconnect-team/wppconnect": "^2.4.8",
+    "express": "^4.21.2"
+  }
+}

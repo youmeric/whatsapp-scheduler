@@ -1,0 +1,20 @@
+# docker-compose.yml — bot WhatsApp (wppconnect)
+#
+#   cd bot && cp .env.example .env   # puis remplir
+#   docker compose up -d --build
+#   docker compose logs -f           # QR en ASCII si besoin (ou page « WhatsApp » du site)
+
+services:
+  bot:
+    build: .
+    container_name: whatsapp-bot
+    restart: unless-stopped
+    env_file:
+      - ./.env
+    # Joignable par n8n et le site sur le réseau local. Ne PAS ouvrir ce port
+    # sur Internet (box / reverse proxy) : il permet d'envoyer des messages.
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./tokens:/app/tokens   # session WhatsApp → pas de re-scan au redémarrage
+    shm_size: "1gb"            # Chromium manque de /dev/shm sinon

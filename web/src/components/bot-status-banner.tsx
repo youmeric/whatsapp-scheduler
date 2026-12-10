@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import Link from "next/link"
 import { TriangleAlert } from "lucide-react"
 
 type Status = "unknown" | "ok" | "down"
@@ -34,9 +35,11 @@ export function BotStatusBanner() {
 
     check()
     const id = setInterval(check, 60_000)
+    window.addEventListener("bot-status-changed", check)
     return () => {
       active = false
       clearInterval(id)
+      window.removeEventListener("bot-status-changed", check)
     }
   }, [])
 
@@ -47,7 +50,10 @@ export function BotStatusBanner() {
       <TriangleAlert className="size-4 shrink-0" />
       <span>
         Le bot WhatsApp semble déconnecté — les messages programmés risquent de
-        ne pas partir. Vérifie la session du bot (QR à re-scanner ?).
+        ne pas partir.{" "}
+        <Link href="/whatsapp" className="font-medium underline underline-offset-2">
+          Voir l&apos;état / rescanner le QR
+        </Link>
       </span>
     </div>
   )

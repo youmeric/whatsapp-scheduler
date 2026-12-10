@@ -3,6 +3,9 @@ import { redirect } from "next/navigation"
 import { getSession } from "@/lib/auth"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { ChangePasswordForm } from "@/components/change-password-form"
+import { PhoneForm } from "@/components/phone-form"
+import { PushToggle } from "@/components/push-toggle"
+import { getUserPhone } from "@/lib/db"
 
 export default async function ProfilePage() {
   const session = await getSession()
@@ -37,6 +40,28 @@ export default async function ProfilePage() {
             <span className="text-muted-foreground">Rôle</span>
             <span className="font-medium">{roleLabel}</span>
           </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Envoi de test</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <PhoneForm initial={getUserPhone(session.username) ?? ""} />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Notifications</CardTitle>
+          <CardDescription>
+            Reçois une alerte sur ton téléphone ou ton ordinateur quand le bot
+            WhatsApp se déconnecte ou se reconnecte, même si le site est fermé.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <PushToggle />
         </CardContent>
       </Card>
 

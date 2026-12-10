@@ -2,7 +2,7 @@ import Link from "next/link"
 import { redirect } from "next/navigation"
 import { List, Plus } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { getMessages, getRecipients } from "@/lib/data"
+import { getMessages, getRecipientsWithWaGroups } from "@/lib/data"
 import { getSession } from "@/lib/auth"
 import { MessagesCalendar } from "@/components/messages-calendar"
 
@@ -11,7 +11,7 @@ export default async function MessagesCalendarPage() {
   if (!session) redirect("/login")
   const [messages, recipients] = await Promise.all([
     getMessages(),
-    getRecipients(),
+    getRecipientsWithWaGroups(),
   ])
 
   return (

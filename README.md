@@ -19,6 +19,14 @@ Site web pour programmer l'envoi de messages WhatsApp (texte + pièces jointes),
 - 📜 **Journal d'audit** (admin)
 - 🌙 **Mode sombre**
 - 📱 **Responsive** : tables → cartes sur mobile, cibles tactiles agrandies
+- 📥 **Import en masse** de messages (tableau collé ou CSV, avec aperçu et vérification)
+- 🤖 **Connecteur Claude** (MCP) : « programme les rappels de janvier pour l'équipe B » → directement sur le site
+- 📲 **Page WhatsApp** : état du bot + QR code à scanner depuis le site
+- 👥 **Groupes WhatsApp** comme destinataires
+- 📊 **Résultats des sondages** (votes remontés par le bot)
+- 🧪 **« M'envoyer un test »** : reçois le message sur ton propre WhatsApp avant de le programmer
+- 🔔 **Application installable + notifications push** (bot déconnecté / reconnecté)
+- 💾 **Sauvegarde automatique** quotidienne de la base
 
 ## 🏗️ Architecture
 
@@ -45,7 +53,7 @@ Site web pour programmer l'envoi de messages WhatsApp (texte + pièces jointes),
 - **Site web** (`web/`) — Next.js 16 + React 19 + Tailwind 4, sur Docker
 - **n8n** — orchestrateur HTTP (5 workflows : GET/POST/PUT/DELETE messages + recipients)
 - **Google Sheet** — base de données des messages programmés et destinataires
-- **Bot** (`index.js`) — wppconnect + Express, tourne en pm2 sur le serveur
+- **Bot** (`bot/`) — wppconnect + Express, en Docker (ou pm2) sur le serveur — voir [`bot/README.md`](./bot/README.md)
 
 ## 🚀 Stack
 
@@ -76,7 +84,7 @@ Toutes les étapes détaillées dans [`DEPLOY.md`](./DEPLOY.md).
 ├── .github/workflows/docker-build.yml   ← CI/CD vers ghcr.io
 ├── docker-compose.yml                   ← À copier sur le NAS
 ├── DEPLOY.md                            ← Guide complet de déploiement
-├── index.js                             ← Bot WhatsApp (pm2)
+├── bot/                                 ← Bot WhatsApp (Dockerfile, compose, .env.example)
 └── web/                                 ← Site Next.js
     ├── Dockerfile
     ├── src/

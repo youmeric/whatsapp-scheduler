@@ -53,6 +53,9 @@ const ACTION_LABELS: Record<string, string> = {
   update_user: "Modification utilisateur",
   delete_user: "Suppression utilisateur",
   change_password: "Changement mot de passe",
+  bot_event: "Événement bot WhatsApp",
+  test_message: "Envoi de test",
+  import_messages: "Import de messages",
 }
 
 function actionLabel(action: string): string {

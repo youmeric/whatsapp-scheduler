@@ -1,7 +1,7 @@
 import Link from "next/link"
 import { ArrowLeft } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { getRecipients } from "@/lib/data"
+import { getRecipientsWithWaGroups } from "@/lib/data"
 import { listRecipientGroups, listTemplates } from "@/lib/db"
 import type { RecipientGroup, Template } from "@/lib/types"
 import { NewMessageForm } from "@/components/new-message-form"
@@ -14,7 +14,7 @@ export default async function NewMessagePage(props: {
   }>
 }) {
   const { message, destinataire, heure } = await props.searchParams
-  const recipients = await getRecipients()
+  const recipients = await getRecipientsWithWaGroups()
   const rows = listTemplates()
   const templates: Template[] = rows.map((r) => ({
     id: r.id,

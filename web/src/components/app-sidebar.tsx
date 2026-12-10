@@ -8,6 +8,7 @@ import {
   History,
   LogOut,
   MessageCircle,
+  Smartphone,
   User,
   UserCog,
   Users,
@@ -43,6 +44,7 @@ const NAV_ITEMS = [
 ]
 
 const ADMIN_NAV_ITEMS = [
+  { href: "/whatsapp", label: "WhatsApp", icon: Smartphone },
   { href: "/admin/users", label: "Utilisateurs", icon: UserCog },
   { href: "/admin/audit", label: "Journal d'audit", icon: History },
 ]

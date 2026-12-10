@@ -42,7 +42,8 @@ import {
   type AttachmentValue,
 } from "@/components/attachment-picker"
 import { cn } from "@/lib/utils"
-import { digitsOnly, toWhatsappAddress } from "@/lib/phone"
+import { digitsOnly, isGroupAddress, toWhatsappAddress } from "@/lib/phone"
+import { SendTestButton } from "@/components/send-test-button"
 import type { Recipient, RecipientGroup, Template } from "@/lib/types"
 import {
   createMessageAction,
@@ -613,7 +614,13 @@ export function NewMessageForm({
           ) : null}
         </CardContent>
 
-        <CardFooter className="flex justify-end gap-2 pt-4">
+        <CardFooter className="flex flex-wrap justify-end gap-2 pt-4">
+          <SendTestButton
+            disabled={
+              message.trim().length === 0 ||
+              (type === "poll" && validPollOptions.length < 2)
+            }
+          />
           <Button
             type="submit"
             size="lg"
@@ -794,7 +801,7 @@ function RecipientMultiSelect({
                   <div className="flex flex-col">
                     <span>{o.nom}</span>
                     <span className="font-mono text-xs text-muted-foreground">
-                      {o.digits}
+                      {isGroupAddress(o.address) ? "Groupe WhatsApp" : o.digits}
                     </span>
                   </div>
                   {checked && (

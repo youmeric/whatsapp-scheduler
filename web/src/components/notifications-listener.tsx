@@ -10,12 +10,17 @@ import { toast } from "sonner"
 
 type SseEvent =
   | { type: "message_sent"; id: string; destinataire: string; date_envoi: string }
+  | { type: "ack"; id: string; ack: number }
+  | { type: "poll_vote"; id: string }
+  | { type: "bot"; status: "connected" | "disconnected" }
   | { type: "ping"; t: number }
 
 export function NotificationsListener() {
   const router = useRouter()
   // Avoid re-creating the EventSource on each rerender.
   const sourceRef = useRef<EventSource | null>(null)
+  // Regroupe les rafraîchissements (accusés / votes arrivent en rafale).
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
     if (sourceRef.current) return
@@ -35,6 +40,23 @@ export function NotificationsListener() {
         })
         // Refresh the messages list so the row flips from "à venir" to "envoyé".
         router.refresh()
+      } else if (data.type === "ack" || data.type === "poll_vote") {
+        if (!refreshTimer.current) {
+          refreshTimer.current = setTimeout(() => {
+            refreshTimer.current = null
+            router.refresh()
+          }, 3000)
+        }
+      } else if (data.type === "bot") {
+        if (data.status === "disconnected") {
+          toast.error("WhatsApp déconnecté", {
+            description: "Ouvre la page WhatsApp pour rescanner le QR code.",
+          })
+        } else {
+          toast.success("WhatsApp reconnecté")
+        }
+        // Le bandeau d'état se re-vérifie immédiatement.
+        window.dispatchEvent(new Event("bot-status-changed"))
       }
     }
 

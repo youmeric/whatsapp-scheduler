@@ -4,10 +4,11 @@ import { redirect } from "next/navigation"
 import { revalidatePath } from "next/cache"
 import { randomUUID } from "node:crypto"
 import { getSession } from "@/lib/auth"
-import { isAdminOrAbove } from "@/lib/db"
+import { getUserPhone, isAdminOrAbove } from "@/lib/db"
 import { logAudit } from "@/lib/audit"
 import { nowLocalDateTime } from "@/lib/datetime"
-import { digitsOnly } from "@/lib/phone"
+import { digitsOnly, toWhatsappAddress } from "@/lib/phone"
+import { botSendNow } from "@/lib/bot"
 import {
   hasContactTokens,
   hasPersonalizationTokens,
@@ -528,5 +529,69 @@ export async function updateMessageAction(
     },
   })
   revalidatePath("/messages")
+  return { ok: true }
+}
+
+// ---------- Envoi de test (immédiat, vers le numéro de l'utilisateur) ----------
+
+export type SendTestState = { ok?: boolean; error?: string } | null
+
+/**
+ * Envoie tout de suite le message du formulaire au numéro renseigné dans le
+ * profil de l'utilisateur, directement via le bot (pas de ligne dans le Sheet).
+ * Les variables sont remplacées comme pour le 1er destinataire sélectionné.
+ */
+export async function sendTestAction(formData: FormData): Promise<SendTestState> {
+  const session = await getSession()
+  if (!session) return { error: "Session expirée." }
+
+  const phone = getUserPhone(session.username)
+  if (!phone) {
+    return { error: "Renseigne d'abord ton numéro WhatsApp dans « Mon profil »." }
+  }
+
+  const message = String(formData.get("message") ?? "").trim()
+  const isPoll = String(formData.get("type") ?? "text") === "poll"
+  const pollOptions = String(formData.get("poll_options") ?? "")
+    .split("|")
+    .map((o) => o.trim())
+    .filter(Boolean)
+  const attachment_url = String(formData.get("attachment_url") ?? "").trim()
+  const attachment_filename = String(formData.get("attachment_filename") ?? "").trim()
+  if (!message && !attachment_url) return { error: "Message vide." }
+  if (isPoll && pollOptions.length < 2) return { error: "Il faut au moins 2 choix." }
+
+  const firstDest = String(formData.get("destinataires") ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean)[0]
+  const date = String(formData.get("date_envoi") ?? "") || nowLocalDateTime().slice(0, 10)
+  let finalMessage = message
+  if (hasPersonalizationTokens(message)) {
+    let nom = ""
+    if (firstDest && hasContactTokens(message)) {
+      try {
+        const carnet = await getRecipients()
+        nom =
+          carnet.find((r) => digitsOnly(r.numero) === digitsOnly(firstDest))?.nom ?? ""
+      } catch {
+        // ignore
+      }
+    }
+    finalMessage = personalizeMessage(message, { nom, numero: firstDest ?? "", date })
+  }
+
+  const r = await botSendNow({
+    to: toWhatsappAddress(phone),
+    message: finalMessage,
+    ...(isPoll
+      ? { type: "poll" as const, poll_options: pollOptions, poll_multi: String(formData.get("poll_multi") ?? "") === "on" }
+      : {
+          ...(attachment_url ? { attachment_url } : {}),
+          ...(attachment_filename ? { attachment_filename } : {}),
+        }),
+  })
+  if (!r.ok) return { error: `Échec de l'envoi : ${r.error}` }
+  logAudit({ username: session.username, action: "test_message", target: phone })
   return { ok: true }
 }

@@ -10,6 +10,7 @@
 // re-check the session here as defense in depth).
 
 import { getSession } from "@/lib/auth"
+import { getBotBase } from "@/lib/bot"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -20,7 +21,9 @@ export async function GET() {
     return Response.json({ configured: false, ready: false }, { status: 401 })
   }
 
-  const url = process.env.BOT_HEALTH_URL?.trim()
+  const base = getBotBase()
+  const url =
+    process.env.BOT_HEALTH_URL?.trim() || (base ? `${base}/health` : "")
   if (!url) {
     // Feature not configured → treat as "nothing to report".
     return Response.json({ configured: false, ready: false })

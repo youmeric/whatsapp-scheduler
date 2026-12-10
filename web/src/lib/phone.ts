@@ -9,10 +9,35 @@ export function digitsOnly(phone: string | undefined | null): string {
   return String(phone).replace(/\D/g, "")
 }
 
-/** WhatsApp chat-id format expected by wppconnect / by your existing 10am send workflow. */
+/** Adresse d'un groupe WhatsApp ("<id>@g.us") ? */
+export function isGroupAddress(addr: string | undefined | null): boolean {
+  return !!addr && /@g\.us$/i.test(String(addr).trim())
+}
+
+/**
+ * WhatsApp chat-id format expected by wppconnect / by your existing 10am send
+ * workflow : "<digits>@c.us" pour un contact. Une adresse de groupe
+ * ("<id>@g.us") est conservée telle quelle.
+ */
 export function toWhatsappAddress(phone: string | undefined | null): string {
+  if (isGroupAddress(phone)) return String(phone).trim()
   const d = digitsOnly(phone)
   return d ? `${d}@c.us` : ""
+}
+
+/**
+ * Normalise un numéro saisi à la main en format international sans "+" :
+ *   "06 12 34 56 78" → "33612345678" (numéro français à 10 chiffres)
+ *   "+33 6 12…" / "0033 6…" → "336…"
+ * Renvoie "" si ça ne ressemble pas à un numéro.
+ */
+export function normalizePhone(input: string | undefined | null): string {
+  const raw = String(input ?? "").trim()
+  let d = digitsOnly(raw)
+  if (!d) return ""
+  if (d.startsWith("00")) d = d.slice(2)
+  else if (/^0[1-9]\d{8}$/.test(d)) d = "33" + d.slice(1)
+  return d.length >= 8 && d.length <= 15 ? d : ""
 }
 
 import type { Recipient } from "./types"

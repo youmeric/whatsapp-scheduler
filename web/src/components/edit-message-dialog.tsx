@@ -45,7 +45,7 @@ import {
   type AttachmentValue,
 } from "@/components/attachment-picker"
 import { cn } from "@/lib/utils"
-import { digitsOnly, labelForAddress, toWhatsappAddress } from "@/lib/phone"
+import { digitsOnly, isGroupAddress, labelForAddress, toWhatsappAddress } from "@/lib/phone"
 import type { Recipient, ScheduledMessage } from "@/lib/types"
 import {
   updateMessageAction,
@@ -340,7 +340,7 @@ export function EditMessageDialog({
                         <div className="flex flex-col">
                           <span>{r.nom}</span>
                           <span className="text-xs text-muted-foreground font-mono">
-                            {digitsOnly(r.numero)}
+                            {isGroupAddress(r.numero) ? "Groupe WhatsApp" : digitsOnly(r.numero)}
                           </span>
                         </div>
                       </SelectItem>
