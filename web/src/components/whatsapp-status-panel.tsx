@@ -1,7 +1,14 @@
 "use client"
 
-import { useEffect, useState } from "react"
-import { CheckCircle2, Loader2, QrCode, TriangleAlert } from "lucide-react"
+import { useEffect, useState, useTransition } from "react"
+import { CheckCircle2, KeyRound, Loader2, LogOut, QrCode, TriangleAlert } from "lucide-react"
+import { toast } from "sonner"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import {
+  logoutBotAction,
+  requestPairingCodeAction,
+} from "@/app/(app)/whatsapp/actions"
 import {
   Card,
   CardContent,
@@ -18,6 +25,7 @@ type Status = {
   state?: string
   qr?: string | null
   qrAt?: string | null
+  pairingCode?: string | null
   queue?: number
   error?: string
 }
@@ -25,6 +33,9 @@ type Status = {
 /** Interroge /api/bot/status toutes les 4 s (QR renouvelé ~ toutes les 20 s). */
 export function WhatsappStatusPanel() {
   const [status, setStatus] = useState<Status | null>(null)
+  const [phone, setPhone] = useState("")
+  const [code, setCode] = useState<string | null>(null)
+  const [pending, start] = useTransition()
 
   useEffect(() => {
     let active = true
@@ -103,6 +114,67 @@ export function WhatsappStatusPanel() {
                 Le QR se renouvelle automatiquement toutes les ~20 secondes.
               </li>
             </ol>
+          </div>
+        )}
+        {status && !status.ready && status.reachable && (
+          <div className="flex flex-col gap-2 rounded-md border p-3">
+            <p className="flex items-center gap-2 text-sm font-medium">
+              <KeyRound className="size-4" /> Ou lier avec un code (sans scanner)
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Numéro du téléphone du bot, puis sur ce téléphone : Appareils connectés →
+              Connecter un appareil → « Connecter avec un numéro de téléphone » → saisir le code.
+            </p>
+            <div className="flex gap-2">
+              <Input
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="06 12 34 56 78"
+                inputMode="tel"
+              />
+              <Button
+                disabled={pending || !phone.trim()}
+                onClick={() =>
+                  start(async () => {
+                    const r = await requestPairingCodeAction(phone)
+                    if (r.error) toast.error(r.error)
+                    else setCode(r.code ?? null)
+                  })
+                }
+              >
+                {pending ? <Loader2 className="animate-spin" /> : null}
+                Obtenir le code
+              </Button>
+            </div>
+            {(code || status.pairingCode) && (
+              <p className="font-mono text-2xl tracking-[0.3em]">
+                {code || status.pairingCode}
+              </p>
+            )}
+          </div>
+        )}
+        {status?.ready && (
+          <div>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={pending}
+              onClick={() => {
+                if (
+                  !confirm(
+                    "Délier ce numéro ? Plus aucun message ne partira jusqu'à ce qu'un téléphone soit de nouveau lié (QR ou code)."
+                  )
+                )
+                  return
+                start(async () => {
+                  const r = await logoutBotAction()
+                  if (r.error) toast.error(r.error)
+                  else toast.success("Numéro délié : un nouveau QR va s'afficher")
+                })
+              }}
+            >
+              <LogOut /> Délier / changer de numéro
+            </Button>
           </div>
         )}
         {status && !status.ready && status.reachable && !status.qr && (

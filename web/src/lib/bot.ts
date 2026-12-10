@@ -44,6 +44,7 @@ async function botFetch(
 }
 
 export type BotStatus = {
+  pairingCode?: string | null
   configured: boolean
   reachable: boolean
   ready: boolean
@@ -153,6 +154,35 @@ export async function botSendNow(payload: {
       return { ok: false, error: data.error || `HTTP ${res.status}` }
     }
     return { ok: true }
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
+/** Code d'appairage (alternative au QR) pour le numéro donné. */
+export async function botRequestPairingCode(
+  phone: string
+): Promise<{ ok: true; code: string } | { ok: false; error: string }> {
+  try {
+    const res = await botFetch("/pair", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone }),
+      timeoutMs: 20_000,
+    })
+    const data = (await res.json().catch(() => ({}))) as { code?: string; error?: string }
+    if (!res.ok || !data.code) return { ok: false, error: data.error || `HTTP ${res.status}` }
+    return { ok: true, code: data.code }
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
+/** Délie l'appareil (le bot repart sur un nouveau QR). */
+export async function botLogout(): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await botFetch("/logout", { method: "POST", timeoutMs: 15_000 })
+    return res.ok ? { ok: true } : { ok: false, error: `HTTP ${res.status}` }
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) }
   }

@@ -1,7 +1,12 @@
 # Bot WhatsApp
 
-wppconnect + Express. Reçoit les envois de n8n (`POST /send`) et renvoie au
-site les accusés de lecture, les votes de sondage et les alertes de connexion.
+[Baileys](https://github.com/WhiskeySockets/Baileys) (connexion WebSocket
+directe, **sans navigateur**) + Express. Reçoit les envois du site
+(`POST /send`) et renvoie au site les accusés de lecture, les votes de sondage
+et les alertes de connexion.
+
+Session dans `tokens/baileys/`. Liaison : QR code ou **code d'appairage**
+(page « WhatsApp » du site → « Lier avec un code »).
 
 ## Installation (Docker)
 
@@ -35,6 +40,8 @@ TOKENS_DIR=./tokens BOT_API_KEY=… SITE_URL=… SITE_API_KEY=… pm2 start inde
 | GET     | `/status` | `X-API-Key` | état + QR (data URL) + taille de la file |
 | GET     | `/groups` | `X-API-Key` | groupes WhatsApp du compte |
 | POST    | `/send`   | `X-API-Key` | envoi (texte, pièce jointe, sondage) |
+| POST    | `/pair`   | `X-API-Key` | `{ phone }` → code d'appairage |
+| POST    | `/logout` | `X-API-Key` | délie l'appareil (nouveau QR) |
 
 `/send` attend le même JSON qu'avant (`to`, `message`, `attachment_url`,
 `attachment_filename`, `id`, `type`, `poll_options`, `poll_multi`). `to` peut
@@ -45,6 +52,13 @@ TOKENS_DIR=./tokens BOT_API_KEY=… SITE_URL=… SITE_API_KEY=… pm2 start inde
 Les envois passent par une file : un seul à la fois, avec un délai aléatoire
 de `SEND_DELAY_MIN`–`SEND_DELAY_MAX` secondes (3–8 s par défaut) et
 « en train d'écrire… » avant un texte (`TYPING=1`).
+
+## Passage wppconnect → Baileys
+
+La session wppconnect (profil Chromium dans `tokens/whatsapp-bot/`) n'est pas
+réutilisable : il faut lier le téléphone **une fois** (QR ou code). Ensuite,
+sur le téléphone, supprimer l'ancien appareil « WhatsApp Web / Chrome » des
+appareils connectés, et sur le serveur `rm -rf tokens/whatsapp-bot`.
 
 ## Activer la clé API (recommandé)
 

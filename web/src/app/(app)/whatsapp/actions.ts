@@ -3,7 +3,9 @@
 import { revalidatePath } from "next/cache"
 import { getSession } from "@/lib/auth"
 import { isAdminOrAbove } from "@/lib/db"
-import { getWaGroups } from "@/lib/bot"
+import { botLogout, botRequestPairingCode, getWaGroups } from "@/lib/bot"
+import { normalizePhone } from "@/lib/phone"
+import { logAudit } from "@/lib/audit"
 
 export async function refreshWaGroupsAction(): Promise<{ count?: number; error?: string }> {
   const session = await getSession()
@@ -26,7 +28,6 @@ export async function reimportSheetAction(): Promise<{
   try {
     const { importFromSheet } = await import("@/lib/scheduler")
     const r = await importFromSheet()
-    const { logAudit } = await import("@/lib/audit")
     logAudit({
       username: session.username,
       action: "import_messages",
@@ -38,4 +39,25 @@ export async function reimportSheetAction(): Promise<{
   } catch (err) {
     return { error: err instanceof Error ? err.message : "Erreur inconnue" }
   }
+}
+
+export async function requestPairingCodeAction(
+  phone: string
+): Promise<{ code?: string; error?: string }> {
+  const session = await getSession()
+  if (!session || !isAdminOrAbove(session.role)) return { error: "Accès refusé." }
+  const digits = normalizePhone(phone)
+  if (!digits) return { error: "Numéro invalide." }
+  const r = await botRequestPairingCode(digits)
+  if (!r.ok) return { error: r.error }
+  logAudit({ username: session.username, action: "bot_event", details: { pairing_code: true } })
+  return { code: r.code }
+}
+
+export async function logoutBotAction(): Promise<{ ok?: boolean; error?: string }> {
+  const session = await getSession()
+  if (!session || !isAdminOrAbove(session.role)) return { error: "Accès refusé." }
+  const r = await botLogout()
+  if (r.ok) logAudit({ username: session.username, action: "bot_event", details: { logout: true } })
+  return r
 }

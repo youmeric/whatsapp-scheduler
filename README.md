@@ -1,6 +1,6 @@
 # WhatsApp Scheduler
 
-Site web pour programmer l'envoi de messages WhatsApp (texte + pièces jointes), connecté à un bot wppconnect via n8n et un Google Sheet.
+Site web pour programmer l'envoi de messages WhatsApp (texte, pièces jointes, sondages), avec son propre bot WhatsApp (Baileys).
 
 > 🇫🇷 Interface en français — pensé pour un usage perso / petite équipe.
 
@@ -31,29 +31,21 @@ Site web pour programmer l'envoi de messages WhatsApp (texte + pièces jointes),
 ## 🏗️ Architecture
 
 ```
-┌────────────────┐         ┌─────┐        ┌──────────────┐
-│  Site Next.js  │ ──HTTP──▶ n8n  ├──────▶ │ Google Sheet │
-│  (ce repo)     │         │     │        │  (feuilles)  │
-│  Docker, NAS   │ ◀──HTTP─┤     │◀───────┤              │
-└────────┬───────┘         └──┬──┘        └──────────────┘
-         │                    │
-         │                    │ POST /send
-         │                    ▼
-         │            ┌──────────────┐         ┌─────────┐
-         │            │  Bot Node.js │ ──────▶ │WhatsApp │
-         │            │ (wppconnect) │         │ Business│
-         │            └──────────────┘         └─────────┘
-         │
-         ▼
-   ┌──────────┐
-   │  SQLite  │   users, templates, audit_log, pièces jointes
-   └──────────┘
+┌──────────────────────────┐   POST /send    ┌──────────────┐        ┌──────────┐
+│  Site Next.js (web/)     │ ──────────────▶ │ Bot (bot/)   │ ─────▶ │ WhatsApp │
+│  + planificateur intégré │ ◀────────────── │ Baileys      │        └──────────┘
+│  SQLite : messages,      │  accusés, votes,└──────────────┘
+│  contacts, users, audit  │  alertes
+└──────────────────────────┘
+        │ alertes (e-mail)        Claude ──MCP──▶ site (/api/mcp/<jeton>)
+        ▼
+      n8n
 ```
 
-- **Site web** (`web/`) — Next.js 16 + React 19 + Tailwind 4, sur Docker
-- **n8n** — orchestrateur HTTP (5 workflows : GET/POST/PUT/DELETE messages + recipients)
-- **Google Sheet** — base de données des messages programmés et destinataires
-- **Bot** (`bot/`) — wppconnect + Express, en Docker (ou pm2) sur le serveur — voir [`bot/README.md`](./bot/README.md)
+- **Site web** (`web/`) — Next.js 16, Docker. Stocke messages et contacts
+  (`STORAGE=sqlite`) et les envoie lui-même au bot à l'heure prévue.
+- **Bot** (`bot/`) — Baileys + Express, Docker, sans navigateur — voir [`bot/README.md`](./bot/README.md)
+- **n8n** — alertes e-mail ; import historique depuis Google Sheets.
 
 ## 🚀 Stack
 
@@ -63,7 +55,7 @@ Site web pour programmer l'envoi de messages WhatsApp (texte + pièces jointes),
 - [better-sqlite3](https://github.com/WiseLibs/better-sqlite3) — DB locale (users, templates, audit)
 - [next-themes](https://github.com/pacocoursey/next-themes) — mode sombre
 - [emoji-picker-react](https://github.com/ealush/emoji-picker-react)
-- [wppconnect](https://github.com/wppconnect-team/wppconnect) — couche WhatsApp
+- [Baileys](https://github.com/WhiskeySockets/Baileys) — couche WhatsApp
 - [n8n](https://n8n.io/) — orchestrateur
 
 ## 📦 Déploiement

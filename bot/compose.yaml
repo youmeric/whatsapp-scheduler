@@ -1,4 +1,4 @@
-# compose.yaml — bot WhatsApp (wppconnect)
+# compose.yaml — bot WhatsApp (Baileys)
 # Sur le serveur : /opt/docker-compose/whatsapp-bot/
 #
 # Le bot n'est PAS publié sur Internet. Il rejoint le réseau Docker « proxy »
@@ -21,8 +21,7 @@ services:
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
-      - ./tokens:/app/tokens   # session WhatsApp → pas de re-scan au redémarrage
-    shm_size: "1gb"            # Chromium manque de /dev/shm sinon
+      - ./tokens:/app/tokens   # session WhatsApp (tokens/baileys) → pas de re-scan au redémarrage
     networks:
       - proxy
 
