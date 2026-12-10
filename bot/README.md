@@ -7,13 +7,12 @@ site les accusés de lecture, les votes de sondage et les alertes de connexion.
 
 ```bash
 cd bot
-cp .env.example .env      # remplir SITE_URL, SITE_API_KEY, N8N_NETWORK (+ BOT_API_KEY)
+cp .env.example .env      # remplir SITE_URL, SITE_API_KEY (+ BOT_API_KEY)
 docker compose up -d --build
 ```
 
-Le bot n'est pas exposé sur Internet (port lié à 127.0.0.1). Il est joint à
-`http://whatsapp-bot:3000` par le site (réseau Docker `whatsapp`, créé par ce
-compose) et par n8n (réseau de n8n, `N8N_NETWORK`). À démarrer avant le site.
+Le bot n'est pas exposé sur Internet (port lié à 127.0.0.1). Le site et n8n
+le joignent à `http://whatsapp-bot:3000` via le réseau Docker `proxy`.
 
 Le dossier `tokens/` garde la session WhatsApp : pas de re-scan du QR au
 redémarrage. **Ne jamais le partager ni le commiter.**

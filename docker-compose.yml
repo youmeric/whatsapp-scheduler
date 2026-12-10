@@ -1,11 +1,11 @@
 # docker-compose.yml — site web "WhatsApp scheduler"
 #
 # ╔═══════════════════════════════════════════════════════════════════════╗
-# ║  À copier tel quel sur le NAS — pas besoin de cloner le repo.        ║
-# ║  Le dossier de travail recommandé est /volume2/docker/whatsapp-      ║
-# ║  scheduler/ — y mettre ce fichier + .env.production.                 ║
+# ║  À copier tel quel sur le serveur — pas besoin de cloner le repo.    ║
+# ║  Dossier : /opt/docker-compose/whatsapp-scheduler/                   ║
+# ║  y mettre ce fichier + .env.production.                              ║
 # ║                                                                       ║
-# ║    /volume2/docker/whatsapp-scheduler/                               ║
+# ║    /opt/docker-compose/whatsapp-scheduler/                           ║
 # ║    ├── docker-compose.yml                                            ║
 # ║    ├── .env.production                                               ║
 # ║    └── data/                  ← créé automatiquement                ║
@@ -13,11 +13,11 @@
 # ║        └── uploads/           ← pièces jointes                       ║
 # ╚═══════════════════════════════════════════════════════════════════════╝
 #
-# Prérequis : démarrer le bot d'abord (bot/docker-compose.yml crée le réseau
-# Docker « whatsapp » que ce fichier utilise).
+# Prérequis : le réseau Docker externe « proxy » (partagé avec le reverse
+# proxy NPM, n8n et le bot WhatsApp) : docker network create proxy
 #
 # Premier lancement :
-#   cd /volume2/docker/whatsapp-scheduler
+#   cd /opt/docker-compose/whatsapp-scheduler
 #   mkdir -p data && sudo chown -R 1001:1001 data    # 1001 = uid du user `app` dans l'image
 #   docker compose up -d
 #
@@ -61,9 +61,9 @@ services:
       - "com.centurylinklabs.watchtower.enable=true"
     networks:
       - default
-      # Réseau partagé avec le bot WhatsApp (créé par bot/docker-compose.yml) :
+      # Réseau partagé avec NPM (reverse proxy), n8n et le bot WhatsApp :
       # le site joint le bot à http://whatsapp-bot:3000 (BOT_URL).
-      - whatsapp
+      - proxy
 
   # ───────────────────────── (optionnel) Watchtower ─────────────────────────
   # Décommente pour que le NAS pull et redémarre automatiquement quand une
@@ -82,5 +82,6 @@ services:
   #     - WATCHTOWER_LABEL_ENABLE=true
 
 networks:
-  whatsapp:
+  default:
+  proxy:
     external: true
