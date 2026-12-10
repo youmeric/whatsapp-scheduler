@@ -21,9 +21,12 @@ export async function GET() {
     return Response.json({ configured: false, ready: false }, { status: 401 })
   }
 
+  // BOT_URL (nouvelle config) prime sur BOT_HEALTH_URL (ancienne, souvent
+  // restée sur une vieille adresse après un changement de serveur).
   const base = getBotBase()
-  const url =
-    process.env.BOT_HEALTH_URL?.trim() || (base ? `${base}/health` : "")
+  const url = process.env.BOT_URL?.trim()
+    ? `${base}/health`
+    : process.env.BOT_HEALTH_URL?.trim() || (base ? `${base}/health` : "")
   if (!url) {
     // Feature not configured → treat as "nothing to report".
     return Response.json({ configured: false, ready: false })

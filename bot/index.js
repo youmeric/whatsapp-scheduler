@@ -348,7 +348,19 @@ app.get('/status', requireKey, (_req, res) => {
 app.get('/groups', requireKey, async (_req, res) => {
   if (!client) return res.status(503).json({ ok: false, error: 'WhatsApp non prêt' });
   try {
-    const chats = await client.listChats({ onlyGroups: true });
+    // listChats({ onlyGroups }) peut renvoyer [] tant que WhatsApp Web n'a pas
+    // fini de charger les discussions : on retombe sur la liste complète,
+    // puis sur getAllGroups().
+    let chats = await client.listChats({ onlyGroups: true }).catch(() => []);
+    if (!chats.length) {
+      chats = (await client.listChats().catch(() => [])).filter(
+        (c) => c.isGroup || serializeId(c.id).endsWith('@g.us')
+      );
+    }
+    if (!chats.length && typeof client.getAllGroups === 'function') {
+      chats = await client.getAllGroups(false).catch(() => []);
+    }
+    console.log(`[bot] /groups → ${chats.length} groupe(s)`);
     res.json(
       chats
         .map((c) => ({
