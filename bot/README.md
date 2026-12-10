@@ -7,7 +7,7 @@ site les accusés de lecture, les votes de sondage et les alertes de connexion.
 
 ```bash
 cd bot
-cp .env.example .env      # remplir SITE_URL, SITE_API_KEY (+ BOT_API_KEY)
+cp .env.production.example .env.production   # remplir SITE_URL, SITE_API_KEY (+ BOT_API_KEY)
 docker compose up -d --build
 ```
 
@@ -53,6 +53,6 @@ de `SEND_DELAY_MIN`–`SEND_DELAY_MAX` secondes (3–8 s par défaut) et
    workflow d'envoi « WhatsApp Web Automatisé » et workflow
    « Alerte – Erreurs Automatisation WhatsApp » — ajouter le header
    `X-API-Key: <clé>`.
-3. Mettre la même clé dans `BOT_API_KEY` du bot **et** du site, redémarrer les deux.
+3. Mettre la même clé dans `BOT_API_KEY` du bot (`.env.production`) **et** du site, redémarrer les deux.
 
 Tant que `BOT_API_KEY` est vide, le bot accepte tout (comportement d'avant).

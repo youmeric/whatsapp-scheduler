@@ -1,10 +1,10 @@
-# docker-compose.yml — bot WhatsApp (wppconnect)
+# compose.yaml — bot WhatsApp (wppconnect)
 # Sur le serveur : /opt/docker-compose/whatsapp-bot/
 #
 # Le bot n'est PAS publié sur Internet. Il rejoint le réseau Docker « proxy »
 # (le même que le site et n8n) : ils le joignent à http://whatsapp-bot:3000
 #
-#   cp .env.example .env               # puis remplir
+#   cp .env.production.example .env.production   # puis remplir
 #   docker compose up -d --build
 #   docker compose logs -f             # QR en ASCII si besoin (ou page « WhatsApp » du site)
 
@@ -14,7 +14,7 @@ services:
     container_name: whatsapp-bot
     restart: unless-stopped
     env_file:
-      - ./.env
+      - ./.env.production
     # Accessible uniquement depuis le serveur lui-même (debug : curl localhost:3000/health).
     # Ne JAMAIS mettre "3000:3000" sur un serveur avec IP publique : n'importe
     # qui pourrait envoyer des messages avec ton numéro.
