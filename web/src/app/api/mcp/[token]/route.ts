@@ -37,7 +37,8 @@ import {
   saveAttachmentFromUrl,
   storedNameFromUrl,
 } from "@/lib/attachments"
-import { listTemplates } from "@/lib/db"
+import { getPollVotesMap, listTemplates } from "@/lib/db"
+import { buildQuickRecaps } from "@/lib/quick"
 import { digitsOnly } from "@/lib/phone"
 import { nowLocalDateTime } from "@/lib/datetime"
 
@@ -100,6 +101,11 @@ const MESSAGE_ITEM_SCHEMA = {
         description: { type: "string" },
       },
       required: ["debut"],
+    },
+    question_rapide: {
+      type: "boolean",
+      description:
+        "Question rapide : chaque destinataire reçoit la question en privé et coche UNE réponse (choix de « sondage.choix », Oui/Non par défaut). Les réponses sont regroupées dans un récap (outil resultats_questions_rapides).",
     },
     notifier_tous: {
       type: "boolean",
@@ -188,6 +194,19 @@ const TOOLS = [
         },
       },
     },
+  },
+  {
+    name: "resultats_questions_rapides",
+    description:
+      "Récap des questions rapides : pour chaque question, nombre de réponses par choix, qui a répondu quoi, et qui n'a pas encore répondu.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        recherche: { type: "string", description: "Filtre optionnel sur le texte de la question." },
+        limite: { type: "number", description: "Nombre max de questions (défaut 10)." },
+      },
+    },
+    annotations: { readOnlyHint: true },
   },
   {
     name: "lister_modeles",
@@ -333,6 +352,31 @@ async function callTool(name: string, args: Args): Promise<ToolResult> {
       }
     }
 
+    case "resultats_questions_rapides": {
+      const [messages, dir] = await Promise.all([getMessages(), loadDirectory()])
+      const sizes = new Map(dir.waGroups.map((g) => [g.id, Math.max(0, (g.participants ?? 1) - 1)]))
+      const q = str(args.recherche).toLowerCase()
+      const limite = Math.min(Math.max(Number(args.limite) || 10, 1), 50)
+      const recaps = buildQuickRecaps(
+        messages,
+        getPollVotesMap(),
+        (a) => labelFor(a, dir),
+        (g) => sizes.get(g) ?? null
+      ).filter((r) => !q || r.question.toLowerCase().includes(q))
+      return text(
+        recaps.slice(0, limite).map((r) => ({
+          question: r.question,
+          date: r.date,
+          heure: r.heure,
+          destinataires: r.envois,
+          envoyes: r.envoyes,
+          reponses: Object.fromEntries(r.counts.map((c) => [c.option, { nombre: c.count, qui: c.who }])),
+          sans_reponse: r.sansReponse,
+          ...(r.sansReponseGroupes ? { sans_reponse_membres_de_groupes: r.sansReponseGroupes } : {}),
+        }))
+      )
+    }
+
     case "lister_modeles": {
       const q = str(args.recherche).toLowerCase()
       return text(
@@ -449,6 +493,7 @@ async function callTool(name: string, args: Args): Promise<ToolResult> {
               }
             : {}),
           ...(it.notifier_tous === true ? { notifier_tous: true } : {}),
+          ...(it.question_rapide === true ? { question_rapide: true } : {}),
           ...(Number(it.relance_heures) > 0 ? { relance_heures: Number(it.relance_heures) } : {}),
           ...(att ? { attachment_url: att.url, attachment_filename: att.filename } : {}),
           date: str(it.date),

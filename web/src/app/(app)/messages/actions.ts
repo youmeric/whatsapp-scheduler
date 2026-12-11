@@ -89,6 +89,10 @@ export async function createMessageAction(
   const isEvent = String(formData.get("type") ?? "text") === "event"
   const eventFields = readEventFields(formData)
   const mentionAll = String(formData.get("mention_all") ?? "") === "on"
+  // Question rapide : sondage à choix unique, un récap commun par date d'envoi.
+  const isQuick = isPoll && String(formData.get("question_rapide") ?? "") === "on"
+  const notifyVotes = isQuick && String(formData.get("notify_votes") ?? "") === "on"
+  const groupeByDate = new Map<string, string>()
   const relanceHeures = Number(formData.get("relance_heures") ?? "") || undefined
 
   // Répétition : "none" ou une règle (daily / weekdays / weekly / monthly),
@@ -220,6 +224,16 @@ export async function createMessageAction(
       ...(mentionAll && job.destinataire.endsWith("@g.us") ? { mention_all: true } : {}),
       ...((isPoll || isEvent) && relanceHeures ? { relance_heures: relanceHeures } : {}),
       ...(forever ? { serie_recur: recur, serie_source: message } : {}),
+      ...(isQuick
+        ? {
+            question_rapide: true,
+            poll_multi: false,
+            groupe_envoi:
+              groupeByDate.get(job.date) ??
+              (groupeByDate.set(job.date, randomUUID()), groupeByDate.get(job.date)!),
+            ...(notifyVotes ? { notify_votes: true } : {}),
+          }
+        : {}),
     })
     if (!result.ok) {
       // Stop on first error; report partial success if any.

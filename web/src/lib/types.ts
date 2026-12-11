@@ -67,6 +67,11 @@ export type ScheduledMessage = {
   serie_recur?: "daily" | "weekdays" | "weekly" | "monthly"
   /** Texte d'origine de la série (avant remplacement des variables). */
   serie_source?: string
+  /** Question rapide : identifiant commun à tous les envois d'une même question. */
+  groupe_envoi?: string
+  question_rapide?: boolean
+  /** Question rapide : notification push à chaque réponse. */
+  notify_votes?: boolean
 }
 
 export type Recipient = {

@@ -9,6 +9,7 @@ import {
   LogOut,
   MessageCircle,
   MessageSquareReply,
+  CircleCheck,
   Smartphone,
   User,
   UserCog,
@@ -40,6 +41,7 @@ import { logoutAction } from "@/app/(app)/actions"
 
 const NAV_ITEMS = [
   { href: "/messages", label: "Messages programmés", icon: CalendarClock },
+  { href: "/questions", label: "Questions rapides", icon: CircleCheck },
   { href: "/reponses", label: "Réponses", icon: MessageSquareReply },
   { href: "/recipients", label: "Destinataires", icon: Users },
   { href: "/templates", label: "Modèles", icon: FileText },

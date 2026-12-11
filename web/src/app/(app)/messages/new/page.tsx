@@ -11,9 +11,10 @@ export default async function NewMessagePage(props: {
     message?: string
     destinataire?: string
     heure?: string
+    type?: string
   }>
 }) {
-  const { message, destinataire, heure } = await props.searchParams
+  const { message, destinataire, heure, type } = await props.searchParams
   const recipients = await getRecipientsWithWaGroups()
   const rows = listTemplates()
   const templates: Template[] = rows.map((r) => ({
@@ -64,6 +65,7 @@ export default async function NewMessagePage(props: {
         initialMessage={message}
         initialDestinataires={destinataire ? [destinataire] : undefined}
         initialHeure={heure}
+        initialType={type === "quick" ? "quick" : undefined}
       />
     </div>
   )

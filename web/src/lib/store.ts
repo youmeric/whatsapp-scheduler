@@ -62,6 +62,9 @@ function db() {
       ["relance_faite", "INTEGER NOT NULL DEFAULT 0"],
       ["serie_recur", "TEXT"],
       ["serie_source", "TEXT"],
+      ["groupe_envoi", "TEXT"],
+      ["question_rapide", "INTEGER NOT NULL DEFAULT 0"],
+      ["notify_votes", "INTEGER NOT NULL DEFAULT 0"],
     ] as const) {
       if (!cols.includes(col)) d.exec(`ALTER TABLE messages ADD COLUMN ${col} ${ddl}`)
     }
@@ -133,6 +136,9 @@ type MessageRow = {
   relance_faite: number
   serie_recur: string | null
   serie_source: string | null
+  groupe_envoi: string | null
+  question_rapide: number
+  notify_votes: number
 }
 
 function msgType(t: unknown): "text" | "poll" | "event" {
@@ -171,6 +177,9 @@ function rowToMessage(r: MessageRow): ScheduledMessage {
     ...(r.relance_faite === 1 ? { relance_faite: true } : {}),
     ...(isRecurRule(r.serie_recur) ? { serie_recur: r.serie_recur } : {}),
     ...(r.serie_source ? { serie_source: r.serie_source } : {}),
+    ...(r.groupe_envoi ? { groupe_envoi: r.groupe_envoi } : {}),
+    ...(r.question_rapide === 1 ? { question_rapide: true } : {}),
+    ...(r.notify_votes === 1 ? { notify_votes: true } : {}),
   }
 }
 
@@ -199,11 +208,13 @@ export function storeInsertMessage(
         (id, date_envoi, heure_envoi, destinataire, message, envoye, cree_par, cree_le,
          attachment_url, attachment_filename, erreur, pause, type, poll_options, poll_multi,
          envoye_le, test, event_start, event_end, event_location, event_description,
-         mention_all, relance_heures, serie_recur, serie_source)
+         mention_all, relance_heures, serie_recur, serie_source,
+         groupe_envoi, question_rapide, notify_votes)
        VALUES (@id, @date_envoi, @heure_envoi, @destinataire, @message, @envoye, @cree_par, @cree_le,
          @attachment_url, @attachment_filename, @erreur, @pause, @type, @poll_options, @poll_multi,
          @envoye_le, @test, @event_start, @event_end, @event_location, @event_description,
-         @mention_all, @relance_heures, @serie_recur, @serie_source)`
+         @mention_all, @relance_heures, @serie_recur, @serie_source,
+         @groupe_envoi, @question_rapide, @notify_votes)`
     )
     .run({
       id: m.id,
@@ -231,6 +242,9 @@ export function storeInsertMessage(
       relance_heures: m.relance_heures && m.relance_heures > 0 ? Math.trunc(m.relance_heures) : null,
       serie_recur: m.serie_recur ?? null,
       serie_source: m.serie_recur ? (m.serie_source ?? m.message ?? null) : null,
+      groupe_envoi: m.groupe_envoi ?? null,
+      question_rapide: m.question_rapide ? 1 : 0,
+      notify_votes: m.notify_votes ? 1 : 0,
     })
   return res.changes > 0
 }

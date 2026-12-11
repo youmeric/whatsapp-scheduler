@@ -698,7 +698,7 @@ export function MessagesTable({
                               title={`Sondage · ${m.poll_options?.length ?? 0} choix`}
                             >
                               <ListChecks className="size-3" />
-                              Sondage
+                              {m.question_rapide ? "Question rapide" : "Sondage"}
                             </Badge>
                           ) : null}
                           {m.envoye && !m.supprime && m.destinataire.endsWith("@g.us") ? (
@@ -874,7 +874,7 @@ export function MessagesTable({
                         className="mb-1 gap-1 text-violet-700 dark:text-violet-300 border-violet-300 dark:border-violet-800"
                       >
                         <ListChecks className="size-3" />
-                        Sondage · {m.poll_options?.length ?? 0} choix
+                        {m.question_rapide ? "Question rapide" : "Sondage"} · {m.poll_options?.length ?? 0} choix
                       </Badge>
                     ) : null}
                     {m.envoye && !m.supprime && m.destinataire.endsWith("@g.us") ? (

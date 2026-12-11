@@ -203,6 +203,8 @@ export type ScheduleInput = {
   evenement?: { debut: string; fin?: string; lieu?: string; description?: string }
   /** Groupe : notifier tous les membres (mention invisible). */
   notifier_tous?: boolean
+  /** Question rapide : sondage à choix unique envoyé à chacun, récap commun. */
+  question_rapide?: boolean
   /** Sondage / événement : relancer les non-répondants N heures après l'envoi. */
   relance_heures?: number
   attachment_url?: string
@@ -235,6 +237,7 @@ export type PreparedRow = {
   event_description?: string
   mention_all?: boolean
   relance_heures?: number
+  question_rapide?: boolean
   attachment_url?: string
   attachment_filename?: string
   errors: string[]
@@ -284,6 +287,8 @@ export function prepareRows(
     if ((inp.destinataires ?? []).length === 0) errors.push("aucun destinataire")
 
     const message = (inp.message ?? "").replace(/\\n/g, "\n").trim()
+    // Question rapide sans choix précisés → Oui / Non.
+    if (inp.question_rapide && !inp.sondage) inp = { ...inp, sondage: { choix: ["Oui", "Non"] } }
     const isPoll = !!inp.sondage
     const isEvent = !!inp.evenement
     if (!message && !(inp.attachment_url && !isPoll && !isEvent)) {
@@ -338,6 +343,7 @@ export function prepareRows(
               attachment_filename: inp.attachment_filename || undefined,
             }),
       ...(inp.notifier_tous ? { mention_all: true } : {}),
+      ...(inp.question_rapide && isPoll ? { question_rapide: true, poll_multi: false } : {}),
       ...(relance && (isPoll || isEvent) ? { relance_heures: relance } : {}),
       errors,
       warnings,
@@ -363,6 +369,7 @@ export async function createPreparedRows(
 
   for (const row of rows) {
     if (row.errors.length > 0) continue
+    const groupe = row.question_rapide ? randomUUID() : undefined
     const perso = hasPersonalizationTokens(row.message)
     for (const address of row.addresses) {
       const id = randomUUID()
@@ -384,6 +391,7 @@ export async function createPreparedRows(
         cree_le,
         ...(row.mention_all && isGroupAddress(address) ? { mention_all: true } : {}),
         ...(row.relance_heures ? { relance_heures: row.relance_heures } : {}),
+        ...(groupe ? { question_rapide: true, groupe_envoi: groupe } : {}),
         ...(row.type === "poll"
           ? {
               type: "poll" as const,

@@ -5,6 +5,9 @@
 import { checkApiKey } from "@/lib/api-key"
 import { setPollVote } from "@/lib/db"
 import { broadcast } from "@/lib/sse-bus"
+import { isSqliteStorage, storeGetMessage, storeListRecipients } from "@/lib/store"
+import { sendPush } from "@/lib/push"
+import { digitsOnly } from "@/lib/phone"
 
 export const runtime = "nodejs"
 
@@ -22,5 +25,21 @@ export async function POST(request: Request) {
   }
   setPollVote(id, voter, options)
   broadcast({ type: "poll_vote", id })
+
+  // Question rapide avec « me notifier à chaque réponse ».
+  if (isSqliteStorage() && options.length > 0) {
+    const m = storeGetMessage(id)
+    if (m?.question_rapide && m.notify_votes) {
+      const who =
+        storeListRecipients().find((r) => digitsOnly(r.numero) === digitsOnly(voter))?.nom ??
+        digitsOnly(voter)
+      await sendPush({
+        title: `✅ ${who} : ${options[0]}`,
+        body: m.message.slice(0, 120),
+        url: `/questions#${m.groupe_envoi ?? ""}`,
+        tag: `quick-${m.groupe_envoi ?? id}`,
+      }).catch(() => 0)
+    }
+  }
   return Response.json({ ok: true })
 }

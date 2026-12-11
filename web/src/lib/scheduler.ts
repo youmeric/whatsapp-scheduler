@@ -287,6 +287,9 @@ function scheduleNextOccurrence(m: ScheduledMessage): void {
     ...(m.relance_heures ? { relance_heures: m.relance_heures } : {}),
     serie_recur: rule,
     serie_source: source,
+    ...(m.question_rapide
+      ? { question_rapide: true, groupe_envoi: randomUUID(), notify_votes: m.notify_votes }
+      : {}),
   })
   logAudit({
     username: "system",

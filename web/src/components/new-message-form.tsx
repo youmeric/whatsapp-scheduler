@@ -7,6 +7,7 @@ import {
   ChevronDownIcon,
   FileText,
   ListChecks,
+  CircleCheck,
   CalendarCheck,
   MessageSquare,
   Paperclip,
@@ -106,6 +107,7 @@ export function NewMessageForm({
   initialMessage,
   initialDestinataires,
   initialHeure,
+  initialType,
 }: {
   recipients: Recipient[]
   templates?: Template[]
@@ -114,6 +116,7 @@ export function NewMessageForm({
   initialMessage?: string
   initialDestinataires?: string[]
   initialHeure?: string
+  initialType?: "quick"
 }) {
   const [date, setDate] = useState<Date | undefined>(undefined)
   const [heure, setHeure] = useState<string>(initialHeure ?? "10:00")
@@ -121,10 +124,15 @@ export function NewMessageForm({
     initialDestinataires ?? []
   )
   const [message, setMessage] = useState<string>(initialMessage ?? "")
-  const [type, setType] = useState<"text" | "poll" | "event">("text")
+  const [type, setType] = useState<"text" | "poll" | "event" | "quick">(initialType ?? "text")
+  // Question rapide = sondage à choix unique envoyé à chacun, avec récap global.
+  const pollLike = type === "poll" || type === "quick"
+  const [notifyVotes, setNotifyVotes] = useState<boolean>(false)
   const [eventStart, setEventStart] = useState<string>("")
   const [mentionAll, setMentionAll] = useState<boolean>(false)
-  const [pollOptions, setPollOptions] = useState<string[]>(["", ""])
+  const [pollOptions, setPollOptions] = useState<string[]>(
+    initialType === "quick" ? ["Oui", "Non"] : ["", ""]
+  )
   const [pollMulti, setPollMulti] = useState<boolean>(false)
   const [recur, setRecur] = useState<RecurOption>("none")
   const [recurCount, setRecurCount] = useState<string>("4")
@@ -155,7 +163,7 @@ export function NewMessageForm({
     destinataires.length > 0 &&
     message.trim().length > 0 &&
     charsLeft >= 0 &&
-    (type !== "poll" || validPollOptions.length >= 2) &&
+    (!pollLike || validPollOptions.length >= 2) &&
     (type !== "event" || eventStart.length > 0) &&
     (recur === "none" || recurEnd !== "until" || /^\d{4}-\d{2}-\d{2}$/.test(recurUntil))
 
@@ -265,8 +273,14 @@ export function NewMessageForm({
           <input type="hidden" name="recur_count" value={recurCount} />
           <input type="hidden" name="recur_end" value={recurEnd} />
           <input type="hidden" name="recur_until" value={recurUntil} />
-          <input type="hidden" name="type" value={type} />
-          {type === "poll" && (
+          <input type="hidden" name="type" value={pollLike ? "poll" : type} />
+          {type === "quick" && (
+            <>
+              <input type="hidden" name="question_rapide" value="on" />
+              <input type="hidden" name="notify_votes" value={notifyVotes ? "on" : ""} />
+            </>
+          )}
+          {pollLike && (
             <>
               <input
                 type="hidden"
@@ -276,7 +290,7 @@ export function NewMessageForm({
               <input
                 type="hidden"
                 name="poll_multi"
-                value={pollMulti ? "on" : ""}
+                value={pollMulti && type === "poll" ? "on" : ""}
               />
             </>
           )}
@@ -296,8 +310,8 @@ export function NewMessageForm({
             value={attachment?.filename ?? ""}
           />
 
-          {/* Type de message : message texte, sondage ou événement */}
-          <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">
+          {/* Type : message texte, question rapide, sondage ou événement */}
+          <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1 sm:grid-cols-4">
             <Button
               type="button"
               variant={type === "text" ? "default" : "ghost"}
@@ -307,6 +321,19 @@ export function NewMessageForm({
             >
               <MessageSquare className="size-4" />
               Message
+            </Button>
+            <Button
+              type="button"
+              variant={type === "quick" ? "default" : "ghost"}
+              size="sm"
+              onClick={() => {
+                setType("quick")
+                if (pollOptions.every((o) => !o.trim())) setPollOptions(["Oui", "Non"])
+              }}
+              className="gap-1.5"
+            >
+              <CircleCheck className="size-4" />
+              Question rapide
             </Button>
             <Button
               type="button"
@@ -425,7 +452,9 @@ export function NewMessageForm({
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <Label htmlFor="message">
-                {type === "poll"
+                {type === "quick"
+                  ? "Question"
+                  : type === "poll"
                   ? "Question du sondage"
                   : type === "event"
                     ? "Titre de l'événement"
@@ -533,13 +562,20 @@ export function NewMessageForm({
             </p>
           </div>
 
-          {/* Poll options — sondage uniquement */}
-          {type === "poll" && (
+          {/* Choix — sondage et question rapide */}
+          {pollLike && (
             <div className="space-y-2 rounded-lg border border-dashed p-3">
               <Label className="flex items-center gap-1.5">
                 <ListChecks className="size-3.5 text-muted-foreground" />
-                Choix du sondage ({validPollOptions.length})
+                {type === "quick" ? "Réponses possibles" : "Choix du sondage"} ({validPollOptions.length})
               </Label>
+              {type === "quick" && (
+                <p className="text-xs text-muted-foreground">
+                  Chaque destinataire reçoit la question en privé et coche une
+                  seule réponse. Le récap (qui a répondu quoi, qui n&apos;a pas
+                  répondu) est sur la page « Questions rapides ».
+                </p>
+              )}
               <div className="space-y-2">
                 {pollOptions.map((o, i) => (
                   <div key={i} className="flex items-center gap-2">
@@ -574,13 +610,23 @@ export function NewMessageForm({
                   Ajouter un choix
                 </Button>
               )}
-              <label className="flex items-center gap-2 text-sm pt-1">
-                <Checkbox
-                  checked={pollMulti}
-                  onCheckedChange={(v) => setPollMulti(Boolean(v))}
-                />
-                Autoriser plusieurs réponses
-              </label>
+              {type === "poll" ? (
+                <label className="flex items-center gap-2 text-sm pt-1">
+                  <Checkbox
+                    checked={pollMulti}
+                    onCheckedChange={(v) => setPollMulti(Boolean(v))}
+                  />
+                  Autoriser plusieurs réponses
+                </label>
+              ) : (
+                <label className="flex items-center gap-2 text-sm pt-1">
+                  <Checkbox
+                    checked={notifyVotes}
+                    onCheckedChange={(v) => setNotifyVotes(Boolean(v))}
+                  />
+                  Me notifier à chaque réponse
+                </label>
+              )}
             </div>
           )}
 
@@ -766,7 +812,7 @@ export function NewMessageForm({
           <SendTestButton
             disabled={
               message.trim().length === 0 ||
-              (type === "poll" && validPollOptions.length < 2)
+              (pollLike && validPollOptions.length < 2)
             }
           />
           <Button
@@ -780,6 +826,8 @@ export function NewMessageForm({
                 ? totalMessages <= 1
                   ? "Programmer l'événement"
                   : `Programmer ${totalMessages} événements`
+              : type === "quick"
+                ? `Poser la question (${totalMessages} envoi${totalMessages > 1 ? "s" : ""})`
               : type === "poll"
                 ? totalMessages <= 1
                   ? "Programmer le sondage"
