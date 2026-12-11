@@ -44,6 +44,7 @@ async function botFetch(
 }
 
 export type BotStatus = {
+  me?: { number: string; name: string }
   pairingCode?: string | null
   configured: boolean
   reachable: boolean
@@ -132,7 +133,8 @@ export async function botSendNow(payload: {
   message?: string
   attachment_url?: string
   attachment_filename?: string
-  type?: "text" | "poll" | "event"
+  type?: "text" | "poll" | "event" | "contact"
+  contact_name?: string
   poll_options?: string[]
   poll_multi?: boolean
   event_start?: string

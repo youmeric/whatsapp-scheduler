@@ -65,6 +65,7 @@ function db() {
       ["groupe_envoi", "TEXT"],
       ["question_rapide", "INTEGER NOT NULL DEFAULT 0"],
       ["notify_votes", "INTEGER NOT NULL DEFAULT 0"],
+      ["contact_name", "TEXT"],
     ] as const) {
       if (!cols.includes(col)) d.exec(`ALTER TABLE messages ADD COLUMN ${col} ${ddl}`)
     }
@@ -139,10 +140,11 @@ type MessageRow = {
   groupe_envoi: string | null
   question_rapide: number
   notify_votes: number
+  contact_name: string | null
 }
 
-function msgType(t: unknown): "text" | "poll" | "event" {
-  return t === "poll" ? "poll" : t === "event" ? "event" : "text"
+function msgType(t: unknown): "text" | "poll" | "event" | "contact" {
+  return t === "poll" ? "poll" : t === "event" ? "event" : t === "contact" ? "contact" : "text"
 }
 
 function rowToMessage(r: MessageRow): ScheduledMessage {
@@ -180,6 +182,7 @@ function rowToMessage(r: MessageRow): ScheduledMessage {
     ...(r.groupe_envoi ? { groupe_envoi: r.groupe_envoi } : {}),
     ...(r.question_rapide === 1 ? { question_rapide: true } : {}),
     ...(r.notify_votes === 1 ? { notify_votes: true } : {}),
+    ...(r.contact_name ? { contact_name: r.contact_name } : {}),
   }
 }
 
@@ -209,12 +212,12 @@ export function storeInsertMessage(
          attachment_url, attachment_filename, erreur, pause, type, poll_options, poll_multi,
          envoye_le, test, event_start, event_end, event_location, event_description,
          mention_all, relance_heures, serie_recur, serie_source,
-         groupe_envoi, question_rapide, notify_votes)
+         groupe_envoi, question_rapide, notify_votes, contact_name)
        VALUES (@id, @date_envoi, @heure_envoi, @destinataire, @message, @envoye, @cree_par, @cree_le,
          @attachment_url, @attachment_filename, @erreur, @pause, @type, @poll_options, @poll_multi,
          @envoye_le, @test, @event_start, @event_end, @event_location, @event_description,
          @mention_all, @relance_heures, @serie_recur, @serie_source,
-         @groupe_envoi, @question_rapide, @notify_votes)`
+         @groupe_envoi, @question_rapide, @notify_votes, @contact_name)`
     )
     .run({
       id: m.id,
@@ -245,6 +248,7 @@ export function storeInsertMessage(
       groupe_envoi: m.groupe_envoi ?? null,
       question_rapide: m.question_rapide ? 1 : 0,
       notify_votes: m.notify_votes ? 1 : 0,
+      contact_name: m.contact_name ?? null,
     })
   return res.changes > 0
 }

@@ -135,6 +135,8 @@ export async function runSchedulerTick(): Promise<void> {
         ...(m.mention_all ? { mention_all: true } : {}),
         ...(m.type === "poll"
           ? { type: "poll" as const, poll_options: m.poll_options, poll_multi: m.poll_multi }
+          : m.type === "contact"
+            ? { type: "contact" as const, contact_name: m.contact_name }
           : m.type === "event"
             ? {
                 type: "event" as const,

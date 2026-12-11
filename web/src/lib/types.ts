@@ -42,7 +42,7 @@ export type ScheduledMessage = {
    * Nécessite les colonnes `type`, `poll_options`, `poll_multi` dans le Sheet
    * et le support dans le bot (client.sendPollMessage).
    */
-  type?: "text" | "poll" | "event"
+  type?: "text" | "poll" | "event" | "contact"
   poll_options?: string[]
   poll_multi?: boolean
   /** Date/heure réelle d'envoi "YYYY-MM-DD HH:MM:SS" (mode STORAGE=sqlite). */
@@ -70,6 +70,8 @@ export type ScheduledMessage = {
   /** Question rapide : identifiant commun à tous les envois d'une même question. */
   groupe_envoi?: string
   question_rapide?: boolean
+  /** Fiche contact du bot (type "contact") : nom affiché sur la fiche. */
+  contact_name?: string
   /** Question rapide : notification push à chaque réponse. */
   notify_votes?: boolean
 }

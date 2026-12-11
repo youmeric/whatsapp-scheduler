@@ -14,7 +14,8 @@
 //   POST /edit     → { id, message } : modifie le texte d'un message envoyé
 //   GET  /groups/:jid/participants → membres d'un groupe (relances)
 //
-// /send accepte aussi : type "event" (event_start, event_end, event_location,
+// /send accepte aussi : type "contact" (fiche contact du bot, contact_name, message = mot d'accompagnement),
+// type "event" (event_start, event_end, event_location,
 // event_description), mention_all (groupe), mentions (liste d'adresses).
 //
 // Événements renvoyés au site (SITE_URL + SITE_API_KEY) :
@@ -410,6 +411,12 @@ async function fetchAttachment(url, fallbackFilename) {
 const truthy = (v) => v === true || v === 1 || ['TRUE', 'true', '1', 'on'].includes(v);
 const badRequest = (msg) => Object.assign(new Error(msg), { status: 400 });
 
+/** Numéro (chiffres) et nom de profil du compte du bot. */
+function botIdentity() {
+  const id = jidNormalizedUser(sock?.user?.id || '');
+  return { number: id.split('@')[0].split(':')[0].replace(/\D/g, ''), name: sock?.user?.name || sock?.user?.verifiedName || '' };
+}
+
 /** Participants d'un groupe (jid tel que vu par WhatsApp, souvent un LID). */
 async function groupParticipants(jid) {
   const meta = await sock.groupMetadata(jid);
@@ -436,6 +443,27 @@ async function doSend(body) {
     mentions = body.mentions.map((m) => toJid(m));
   }
   const withMentions = (content) => (mentions ? { ...content, mentions } : content);
+
+  if (type === 'contact') {
+    // Fiche contact du bot (vCard) : un tap sur « Ajouter aux contacts » et
+    // le destinataire voit le nom au lieu du numéro.
+    const me = botIdentity();
+    if (!me.number) throw badRequest('Numéro du bot inconnu (WhatsApp non connecté ?)');
+    const name = String(body.contact_name || me.name || 'Bot').replace(/[\r\n;]/g, ' ').trim();
+    const vcard = [
+      'BEGIN:VCARD',
+      'VERSION:3.0',
+      `FN:${name}`,
+      `ORG:${name};`,
+      `TEL;type=CELL;type=VOICE;waid=${me.number}:+${me.number}`,
+      'END:VCARD',
+    ].join('\n');
+    if (message) {
+      await sock.sendMessage(jid, withMentions({ text: message }));
+      await sleep(800 + Math.random() * 1200);
+    }
+    return sock.sendMessage(jid, { contacts: { displayName: name, contacts: [{ vcard }] } });
+  }
 
   if (type === 'event') {
     const startDate = parseLocalDate(body.event_start);
@@ -552,7 +580,15 @@ app.post('/edit', requireKey, async (req, res) => {
 });
 
 app.get('/status', requireKey, (_req, res) => {
-  res.json({ ready: isReady(), state, qr: lastQr, qrAt: lastQrAt, pairingCode, queue: queued });
+  res.json({
+    ready: isReady(),
+    state,
+    qr: lastQr,
+    qrAt: lastQrAt,
+    pairingCode,
+    queue: queued,
+    ...(isReady() ? { me: botIdentity() } : {}),
+  });
 });
 
 app.get('/groups', requireKey, async (_req, res) => {

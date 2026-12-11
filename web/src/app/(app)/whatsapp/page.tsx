@@ -1,7 +1,9 @@
 import { redirect } from "next/navigation"
 import { getSession } from "@/lib/auth"
 import { isAdminOrAbove } from "@/lib/db"
-import { getBotBase, getWaGroups } from "@/lib/bot"
+import { getBotBase, getBotStatus, getWaGroups } from "@/lib/bot"
+import { ContactCardSender } from "@/components/contact-card-sender"
+import { listRecipientGroups } from "@/lib/db"
 import { WhatsappStatusPanel } from "@/components/whatsapp-status-panel"
 import { WaGroupsList } from "@/components/wa-groups-list"
 import { StorageCard } from "@/components/storage-card"
@@ -19,6 +21,7 @@ export default async function WhatsappPage() {
   const configured = !!getBotBase()
   const groups = configured ? await getWaGroups() : []
   const sqlite = isSqliteStorage()
+  const status = configured ? await getBotStatus() : { me: undefined }
   const [messages, recipients] = sqlite
     ? await Promise.all([getMessages(), getRecipients()])
     : [[], []]
@@ -44,6 +47,23 @@ export default async function WhatsappPage() {
         <>
           <WhatsappStatusPanel />
           <WaGroupsList groups={groups} />
+          {sqlite && (
+            <ContactCardSender
+              defaultName={getSetting("contact_card_name") ?? status.me?.name ?? "Bot CT Courzieu"}
+              defaultIntro={
+                getSetting("contact_card_intro") ??
+                "Bonjour 👋 Ce numéro est celui des messages automatiques de la caserne. Enregistre-le dans tes contacts (bouton ci-dessous) pour savoir que c'est nous !"
+              }
+              contactsCount={recipients.length}
+              siteGroups={listRecipientGroups().map((g) => ({
+                id: g.id,
+                nom: g.nom,
+                n: g.numeros.split(",").filter(Boolean).length,
+              }))}
+              waGroups={groups.map((g) => ({ id: g.id, name: g.name }))}
+              botNumber={status.me?.number ?? null}
+            />
+          )}
         </>
       ) : (
         <p className="rounded-md border bg-muted/40 p-4 text-sm">

@@ -24,6 +24,7 @@ import {
   Trash2,
   Ban,
   CalendarCheck,
+  Contact,
   Repeat,
   X,
 } from "lucide-react"
@@ -719,6 +720,11 @@ export function MessagesTable({
                               Test
                             </Badge>
                           ) : null}
+                          {m.type === "contact" ? (
+                            <Badge variant="outline" className="shrink-0 gap-1 mb-1 mr-1">
+                              <Contact className="size-3" /> Fiche contact{m.contact_name ? ` « ${m.contact_name} »` : ""}
+                            </Badge>
+                          ) : null}
                           {isEvent ? (
                             <Badge
                               variant="outline"
@@ -893,6 +899,11 @@ export function MessagesTable({
                     {m.test ? (
                       <Badge variant="outline" className="mb-1 mr-1 text-amber-700 dark:text-amber-300 border-amber-300 dark:border-amber-800">
                         Test
+                      </Badge>
+                    ) : null}
+                    {m.type === "contact" ? (
+                      <Badge variant="outline" className="shrink-0 gap-1 mb-1 mr-1">
+                        <Contact className="size-3" /> Fiche contact{m.contact_name ? ` « ${m.contact_name} »` : ""}
                       </Badge>
                     ) : null}
                     {isEvent ? (
