@@ -32,7 +32,6 @@ import makeWASocket, {
   BufferJSON,
   DisconnectReason,
   fetchLatestBaileysVersion,
-  getAggregateVotesInPollMessage,
   isJidGroup,
   isLidUser,
   jidNormalizedUser,
@@ -225,8 +224,7 @@ async function start() {
         const pollMessage = sentMsgs.get(key.id);
         if (!pollMessage) continue;
         for (const pu of update.pollUpdates) {
-          const agg = getAggregateVotesInPollMessage({ message: pollMessage, pollUpdates: [pu] });
-          const options = agg.filter((o) => o.voters.length > 0).map((o) => o.name);
+          const options = decodePollVote(pollMessage, pu.vote);
           const voterJid = pu.pollUpdateMessageKey?.participant || pu.pollUpdateMessageKey?.remoteJid;
           postToSite('/api/poll-vote', { id: ourId, voter: await toSiteAddress(voterJid), options });
         }
@@ -327,6 +325,33 @@ async function start() {
       }
     }
   });
+}
+
+/**
+ * Choix cochés d'un vote → noms des options. WhatsApp envoie le SHA-256 de
+ * chaque option ; on compare en hexadécimal (les octets peuvent arriver en
+ * Uint8Array, que getAggregateVotesInPollMessage de Baileys ne reconnaît pas
+ * et classe en « Unknown »).
+ */
+function decodePollVote(pollMessage, vote) {
+  const m = pollMessage || {};
+  const opts =
+    m.pollCreationMessage?.options ||
+    m.pollCreationMessageV2?.options ||
+    m.pollCreationMessageV3?.options ||
+    m.pollCreationMessageV5?.options ||
+    [];
+  const toHex = (x) => {
+    if (!x) return '';
+    if (typeof x === 'string') return /^[0-9a-f]{64}$/i.test(x) ? x.toLowerCase() : Buffer.from(x, 'base64').toString('hex');
+    if (x.type === 'Buffer' && Array.isArray(x.data)) return Buffer.from(x.data).toString('hex');
+    if (Array.isArray(x)) return Buffer.from(x).toString('hex');
+    return Buffer.from(x.buffer ? new Uint8Array(x.buffer, x.byteOffset, x.byteLength) : x).toString('hex');
+  };
+  const selected = new Set((vote?.selectedOptions || []).map(toHex));
+  return opts
+    .map((o) => o.optionName || '')
+    .filter((name) => selected.has(crypto.createHash('sha256').update(Buffer.from(name)).digest('hex')));
 }
 
 const EVENT_LABELS = { GOING: "J'y vais", NOT_GOING: "Je n'y vais pas", MAYBE: 'Peut-être' };
